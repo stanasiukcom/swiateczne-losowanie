@@ -23,14 +23,16 @@ can **reserve** the gift they will buy so the other one doesn't buy the same thi
 
 The organiser can undo the draw ("Cofnij losowanie") and run it again if something went wrong.
 
-## Setup (about 10 minutes)
+## Setup
 
-1. Create a project at <https://console.firebase.google.com> (Spark plan is enough).
-2. **Build → Firestore Database → Create database** (production mode, any region).
-3. **Build → Authentication → Sign-in method → Anonymous → Enable.**
-4. **Project settings → Your apps → Web app (`</>`)**, register it, and paste the shown
-   `firebaseConfig` into [`public/firebase-config.js`](public/firebase-config.js).
-5. Deploy:
+The repo is wired to the Firebase project `swiateczne-losowanie-app`
+(see [`public/firebase-config.js`](public/firebase-config.js) and `.firebaserc`).
+One-time steps in the [Firebase console](https://console.firebase.google.com):
+
+1. **Build → Firestore Database → Create database** (production mode, any region).
+2. **Build → Authentication → Sign-in method → Anonymous → Enable.**
+
+Then deploy the site and the security rules:
 
 ```bash
 npm install
@@ -41,14 +43,13 @@ npx firebase login
 ```
 
 ```bash
-npx firebase use --add
-```
-
-```bash
 npm run deploy
 ```
 
-The app is then live at `https://<project-id>.web.app`. Open it, create your event, done.
+The app is then live at <https://swiateczne-losowanie-app.web.app>.
+
+To use a different Firebase project, replace the config object in `public/firebase-config.js`
+and the project ID in `.firebaserc`.
 
 ## Local development
 
@@ -57,8 +58,8 @@ npm run dev
 ```
 
 Starts the Firebase emulators (Hosting on <http://localhost:5000>, Firestore, Auth; needs Java 11+).
-While `projectId` in `firebase-config.js` starts with `demo-`, the app talks to the emulators and
-needs no real project.
+On `localhost` the app always talks to the emulators, never to the real project, so local
+experiments and tests cannot touch family data.
 
 ## Tests
 
@@ -83,7 +84,7 @@ Drives the whole flow in a real browser at phone size (needs `npm i -D playwrigh
 | `public/app.js` | The three views: home, organiser panel, member page |
 | `public/draw.js` | Draw algorithm and token generation (pure, unit tested) |
 | `public/firebase.js` | Firebase SDK imports (CDN, version pinned here) and init |
-| `public/firebase-config.js` | **Your Firebase config goes here** |
+| `public/firebase-config.js` | Firebase project config |
 | `firestore.rules` | Security rules |
 | `tests/` | Unit, rules and end-to-end tests |
 

@@ -29,15 +29,23 @@ export {
 
 const isLocalHost = ["localhost", "127.0.0.1"].includes(location.hostname);
 
-/** Konfiguracja demo działa tylko z emulatorami na localhost. */
-export const isDemoConfig = String(firebaseConfig.projectId || "").startsWith("demo-");
-export const isConfigured = !isDemoConfig || isLocalHost;
+// Na localhost zawsze pracujemy na emulatorach i projekcie "demo-" – nigdy na produkcji.
+const EMULATOR_CONFIG = {
+  apiKey: "demo-api-key",
+  authDomain: "demo-swieta.firebaseapp.com",
+  projectId: "demo-swieta",
+  appId: "demo-app-id",
+};
 
-const app = initializeApp(firebaseConfig);
+const realProjectId = String(firebaseConfig.projectId || "");
+/** false, gdy stronę wdrożono bez uzupełnienia firebase-config.js */
+export const isConfigured = isLocalHost || (realProjectId !== "" && !realProjectId.startsWith("demo-"));
+
+const app = initializeApp(isLocalHost ? EMULATOR_CONFIG : firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 
-if (isDemoConfig && isLocalHost) {
+if (isLocalHost) {
   connectAuthEmulator(auth, `http://${location.hostname}:9099`, { disableWarnings: true });
   connectFirestoreEmulator(db, location.hostname, 8080);
 }
