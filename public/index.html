@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Świąteczne Losowanie 🎄</title>
+  <meta name="description" content="Rodzinne losowanie prezentów: wpisz 2 życzenia i zostań Mikołajem dla 2 osób.">
+  <meta property="og:title" content="Świąteczne Losowanie 🎄">
+  <meta property="og:description" content="Rodzinne losowanie prezentów: wpisz 2 życzenia i zostań Mikołajem dla 2 osób.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0c3327">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🎄%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Berkshire+Swash&family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="snow" id="snow" aria-hidden="true"></div>
+
+  <main id="app" class="app">
+    <div class="loading">
+      <div class="loading-icon">❄️</div>
+      <p>Ładowanie…</p>
+    </div>
+  </main>
+
+  <footer class="site-footer">Wesołych Świąt! 🎅🎄</footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <noscript>
+    <p class="noscript">Ta strona wymaga włączonej obsługi JavaScript.</p>
+  </noscript>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,99 @@
+rules_version = '2';
+
+// Model bezpieczeństwa (bez Cloud Functions, darmowy plan Spark):
+//  - każdy odwiedzający loguje się anonimowo (Firebase Anonymous Auth),
+//  - identyfikatory dokumentów są losowymi, tajnymi tokenami z linków;
+//    dokument można pobrać tylko znając jego ID (get), nie da się ich wylistować,
+//  - organizator potwierdza swoje uprawnienia tokenem z linku organizatora:
+//    w dokumencie wydarzenia leży tylko SHA-256 tego tokenu.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function eventData(eventId) {
+      return get(/databases/$(database)/documents/events/$(eventId)).data;
+    }
+
+    function isAdmin(eventId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/events/$(eventId)/admins/$(request.auth.uid));
+    }
+
+    function validWish(w) {
+      return w is map
+        && w.keys().hasOnly(['title', 'note'])
+        && w.title is string && w.title.size() > 0 && w.title.size() <= 120
+        && w.note is string && w.note.size() <= 500;
+    }
+
+    function validClaim(c) {
+      return c == null || (c is string && c.size() <= 40);
+    }
+
+    match /events/{eventId} {
+      allow get: if signedIn();
+      allow list: if false;
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['name', 'budget', 'status', 'adminHash', 'createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.budget is string && request.resource.data.budget.size() <= 60
+        && request.resource.data.status == 'collecting'
+        && request.resource.data.adminHash is string && request.resource.data.adminHash.size() == 64;
+
+      allow update: if isAdmin(eventId)
+        && request.resource.data.adminHash == resource.data.adminHash
+        && request.resource.data.status in ['collecting', 'drawing', 'drawn'];
+
+      allow delete: if false;
+
+      // Sesja organizatora: uid anonimowego użytkownika, który okazał poprawny token.
+      match /admins/{uid} {
+        allow get: if signedIn() && request.auth.uid == uid;
+        allow list, delete: if false;
+        allow create, update: if signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['token'])
+          && request.resource.data.token is string
+          && request.resource.data.token.size() <= 100
+          && hashing.sha256(request.resource.data.token).toHexString().lower() == eventData(eventId).adminHash;
+      }
+
+      // Uczestnik: ID dokumentu = tajny token z osobistego linku.
+      match /members/{memberToken} {
+        allow get: if signedIn();
+        allow list, create, delete: if isAdmin(eventId);
+
+        allow update: if isAdmin(eventId)
+          || (
+            // uczestnik może zmieniać wyłącznie swoje życzenia i tylko przed losowaniem
+            signedIn()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['wishes', 'updatedAt'])
+            && request.resource.data.wishes is list
+            && request.resource.data.wishes.size() == 2
+            && validWish(request.resource.data.wishes[0])
+            && validWish(request.resource.data.wishes[1])
+            && eventData(eventId).status == 'collecting'
+          );
+      }
+
+      // Lista życzeń wylosowanej osoby: ID znają tylko jej dwaj "Mikołajowie"
+      // (sama osoba go nie zna, więc nie podejrzy rezerwacji).
+      match /giftlists/{listId} {
+        allow get: if signedIn();
+        allow list, create, delete: if isAdmin(eventId);
+
+        allow update: if signedIn()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claims'])
+          && request.resource.data.claims is map
+          && request.resource.data.claims.keys().hasOnly(['0', '1'])
+          && validClaim(request.resource.data.claims.get('0', null))
+          && validClaim(request.resource.data.claims.get('1', null));
+      }
+    }
+  }
+}
