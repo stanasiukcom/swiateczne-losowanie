@@ -48,6 +48,21 @@ npm run deploy
 
 The app is then live at <https://swiateczne-losowanie-app.web.app>.
 
+### Automatic deploys
+
+Every push to `main` runs the tests and, if they pass, deploys the site and the security rules
+([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)). Pull requests only run the tests.
+The workflow needs one repository secret, set up once:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/iam-admin/serviceaccounts?project=swiateczne-losowanie-app)
+   create a service account (e.g. `github-deploy`) with the roles **Firebase Hosting Admin**,
+   **Firebase Rules Admin**, **Service Account User** and **API Keys Viewer**.
+2. Open the new account → **Keys → Add key → Create new key → JSON**. A `.json` file downloads.
+3. In the GitHub repo: **Settings → Secrets and variables → Actions → New repository secret**,
+   name `FIREBASE_SERVICE_ACCOUNT`, value = the whole contents of that file. Then delete the file.
+
+A deploy can also be started by hand from the repo's **Actions** tab ("Run workflow").
+
 To use a different Firebase project, replace the config object in `public/firebase-config.js`
 and the project ID in `.firebaserc`.
 
@@ -57,7 +72,7 @@ and the project ID in `.firebaserc`.
 npm run dev
 ```
 
-Starts the Firebase emulators (Hosting on <http://localhost:5000>, Firestore, Auth; needs Java 11+).
+Starts the Firebase emulators (Hosting on <http://localhost:5000>, Firestore, Auth; needs Java 21+).
 On `localhost` the app always talks to the emulators, never to the real project, so local
 experiments and tests cannot touch family data.
 
