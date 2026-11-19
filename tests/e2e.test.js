@@ -99,11 +99,24 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
   for (const name of NAMES) {
     const page = (phones[name] = await openPhone(links[name]));
     await page.getByRole("heading", { name: `Cześć, ${name}!` }).waitFor();
-    await page.getByText("do 100 zł").waitFor();
+    await page.locator("[data-budget-value]", { hasText: "do 100 zł" }).waitFor();
     if (name === "Ania") await shot(page, "03-zyczenia-puste");
     await page.locator("#wish-title-0").fill(`Prezent A (${name})`);
     await page.locator("#wish-note-0").fill("Rozmiar M, np. https://example.com/sklep?id=1");
-    await page.locator("#wish-title-1").fill(`Prezent B (${name})`);
+    if (name === "Bartek") {
+      // prezent nr 2 jako niespodzianka – bez tytułu, z podpowiedzią
+      await page.getByText("Wiem, co chcę").nth(1).waitFor();
+      await page.locator("label[for=wish-kind-1-surprise]").click();
+      assert.equal(await page.locator("#wish-title-1").isVisible(), false);
+      await page.getByText("Podpowiedź dla Mikołaja").nth(1).waitFor();
+      await page.locator("#wish-note-1").fill("Lubię kryminały i dobrą kawę");
+      await shot(page, "04b-zyczenia-niespodzianka");
+    } else {
+      // brak tytułu przy konkretnym prezencie jest odrzucany
+      await page.getByRole("button", { name: /Wyślij list/ }).click();
+      await page.getByText("Wpisz prezent nr 2").waitFor();
+      await page.locator("#wish-title-1").fill(`Prezent B (${name})`);
+    }
     await page.getByRole("button", { name: /Wyślij list/ }).click();
     await page.getByText("List dotarł do Mikołaja!").waitFor();
     await page.getByRole("button", { name: "Zapisz zmiany" }).waitFor();
@@ -114,6 +127,21 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
       await shot(admin, "02-panel-organizatora");
     }
   }
+
+  await phones.Bartek.reload();
+  await phones.Bartek.locator("#wish-note-1").waitFor();
+  assert.equal(await phones.Bartek.locator("#wish-kind-1-surprise").isChecked(), true);
+  assert.equal(await phones.Bartek.locator("#wish-note-1").inputValue(), "Lubię kryminały i dobrą kawę");
+
+  // organizator zmienia budżet – uczestnicy widzą to na żywo, a wpisywany tekst nie znika
+  await phones.Ania.locator("#wish-title-1").fill("w trakcie pisania");
+  await admin.getByLabel("Budżet na jeden prezent").fill("do 150 zł");
+  await admin.getByRole("button", { name: "Zapisz", exact: true }).click();
+  await admin.getByText("Budżet zapisany").waitFor();
+  await phones.Ania.locator("[data-budget-value]", { hasText: "do 150 zł" }).waitFor();
+  await admin.locator("header [data-budget-value]", { hasText: "do 150 zł" }).waitFor();
+  assert.equal(await phones.Ania.locator("#wish-title-1").inputValue(), "w trakcie pisania");
+  await phones.Ania.locator("#wish-title-1").fill(`Prezent B (Ania)`);
 
   // życzenia można poprawić przed losowaniem, a dane przetrwają odświeżenie
   await phones.Ania.locator("#wish-title-1").fill("Prezent B+ (Ania)");
@@ -158,29 +186,47 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
     assert.equal(santas.length, 2, `${name} powinien mieć 2 Mikołajów, ma: ${santas}`);
   }
 
+  // Mikołaj Bartka widzi niespodziankę z podpowiedzią
+  const bartekSanta = NAMES.find((n) => givesTo[n].includes("Bartek"));
+  const bartekCard = phones[bartekSanta].locator(".recipient", { has: phones[bartekSanta].getByRole("heading", { name: "Bartek" }) });
+  await bartekCard.locator(".wish-item.surprise").getByText("✨ Niespodzianka").waitFor();
+  await bartekCard.getByText("Lubię kryminały i dobrą kawę").waitFor();
+  await bartekCard.getByRole("button", { name: /Przygotuję niespodziankę/ }).waitFor();
+  await bartekCard.scrollIntoViewIfNeeded();
+  await shot(phones[bartekSanta], "08b-niespodzianka-u-mikolaja");
+  // a Bartek widzi swój list z niespodzianką
+  await phones.Bartek.getByText("Twój list do Mikołaja").click();
+  await phones.Bartek.locator(".own-wishes").getByText("✨ Niespodzianka").waitFor();
+  // budżet można zmienić także po losowaniu
+  await admin.getByLabel("Budżet na jeden prezent").fill("do 120 zł");
+  await admin.getByLabel("Budżet na jeden prezent").press("Enter");
+  await phones[bartekSanta].locator("[data-budget-value]", { hasText: "do 120 zł" }).waitFor();
+
   /* --- rezerwacje: dwóch Mikołajów tej samej osoby --- */
   const lucky = givesTo.Ania[0];
   const [santa1, santa2] = NAMES.filter((n) => givesTo[n].includes(lucky));
+  const CLAIM = /Kupię ten prezent|Przygotuję niespodziankę/;
+  const MINE = /Ty kupujesz ten prezent|Ty przygotowujesz tę niespodziankę/;
   const cardOf = (santa) => phones[santa].locator(".recipient", { has: phones[santa].getByRole("heading", { name: lucky }) });
 
-  await cardOf(santa1).getByRole("button", { name: /Kupię ten prezent/ }).first().click();
-  await cardOf(santa1).getByText("Ty kupujesz ten prezent").waitFor();
+  await cardOf(santa1).getByRole("button", { name: CLAIM }).first().click();
+  await cardOf(santa1).getByText(MINE).waitFor();
   // drugi Mikołaj widzi blokadę na żywo i może wziąć tylko drugi prezent
   await cardOf(santa2).getByText("Zarezerwowane przez drugiego Mikołaja").waitFor();
-  assert.equal(await cardOf(santa2).getByRole("button", { name: /Kupię ten prezent/ }).count(), 1);
+  assert.equal(await cardOf(santa2).getByRole("button", { name: CLAIM }).count(), 1);
   await shot(phones[santa2], "08-wyniki-rezerwacje");
-  await cardOf(santa2).getByRole("button", { name: /Kupię ten prezent/ }).click();
-  await cardOf(santa2).getByText("Ty kupujesz ten prezent").waitFor();
+  await cardOf(santa2).getByRole("button", { name: CLAIM }).click();
+  await cardOf(santa2).getByText(MINE).waitFor();
   await cardOf(santa1).getByText("Zarezerwowane przez drugiego Mikołaja").waitFor();
-  assert.equal(await cardOf(santa1).getByRole("button", { name: /Kupię ten prezent/ }).count(), 0);
+  assert.equal(await cardOf(santa1).getByRole("button", { name: CLAIM }).count(), 0);
 
   // zwolnienie rezerwacji odblokowuje prezent u drugiej osoby
   await cardOf(santa1).getByRole("button", { name: /zwolnij/ }).click();
-  await cardOf(santa2).getByRole("button", { name: /Kupię ten prezent/ }).waitFor();
+  await cardOf(santa2).getByRole("button", { name: CLAIM }).waitFor();
   // zamiana: santa2 bierze zwolniony prezent, jego poprzednia rezerwacja znika (1 prezent na Mikołaja)
-  await cardOf(santa2).getByRole("button", { name: /Kupię ten prezent/ }).click();
-  await cardOf(santa1).getByRole("button", { name: /Kupię ten prezent/ }).waitFor();
-  assert.equal(await cardOf(santa2).getByText("Ty kupujesz ten prezent").count(), 1);
+  await cardOf(santa2).getByRole("button", { name: CLAIM }).click();
+  await cardOf(santa1).getByRole("button", { name: CLAIM }).waitFor();
+  assert.equal(await cardOf(santa2).getByText(MINE).count(), 1);
 
   // obdarowywana osoba nie widzi nigdzie rezerwacji własnych prezentów
   const luckyText = await phones[lucky].locator("#app").innerText();
@@ -190,7 +236,7 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
 
   // odkryte karty i rezerwacje przetrwają odświeżenie strony
   await phones[santa2].reload();
-  await cardOf(santa2).getByText("Ty kupujesz ten prezent").waitFor();
+  await cardOf(santa2).getByText(MINE).waitFor();
   assert.equal(await phones[santa2].locator(".gift-cover").count(), 0);
 
   /* --- złe linki --- */

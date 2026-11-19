@@ -21,6 +21,8 @@
 
 * { box-sizing: border-box; }
 
+[hidden] { display: none !important; }
+
 html { -webkit-text-size-adjust: 100%; background: var(--pine-900); }
 
 body {
@@ -212,6 +214,55 @@ fieldset.wish legend {
 }
 
 fieldset.wish .field:last-child { margin-bottom: 0; }
+
+/* wybór: konkretny prezent / niespodzianka */
+.kind-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: #fff;
+  border: 2px solid var(--line);
+}
+.kind-switch input { position: absolute; opacity: 0; pointer-events: none; }
+.kind-switch label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 56px;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 4px;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--ink-soft);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.15s, color 0.15s;
+}
+.kind-switch .kind-emoji { font-size: 20px; line-height: 1; }
+.kind-switch input:checked + label { background: var(--pine-600); color: #fff; }
+.kind-switch input[value="surprise"]:checked + label {
+  background: linear-gradient(135deg, var(--gold-500), #c98a1b);
+  color: #fff;
+}
+.kind-switch input:focus-visible + label { outline: 3px solid var(--gold-500); outline-offset: 1px; }
+
+fieldset.wish[data-kind="gift"] .only-surprise,
+fieldset.wish[data-kind="surprise"] .only-gift { display: none; }
+
+.surprise-info {
+  margin: 0 0 12px;
+  font-size: 15px;
+  color: #7a5600;
+}
 
 /* ---------- Buttons ---------- */
 
@@ -423,8 +474,13 @@ details.more summary {
   transition: border-color 0.2s, background-color 0.2s, opacity 0.2s;
 }
 
-.wish-item.mine { border-color: var(--pine-600); background: #f1faf5; }
-.wish-item.taken { background: var(--cream-dark); }
+.wish-item.surprise {
+  border-style: dashed;
+  border-color: var(--gold-500);
+  background: linear-gradient(135deg, #fffaf0, #fff3d6);
+}
+.wish-item.mine { border-style: solid; border-color: var(--pine-600); background: #f1faf5; }
+.wish-item.taken { border-style: solid; border-color: var(--line); background: var(--cream-dark); }
 .wish-item.taken .wish-title, .wish-item.taken .wish-note { opacity: 0.6; }
 
 .wish-title { font-weight: 800; font-size: 18px; margin: 0 0 4px; overflow-wrap: anywhere; }

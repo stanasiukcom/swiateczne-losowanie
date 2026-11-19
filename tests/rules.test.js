@@ -138,6 +138,29 @@ test("życzenia muszą mieć poprawny kształt", async () => {
   await assertFails(updateDoc(ref, { wishes: "kapcie" }));
 });
 
+test("niespodzianka: pusty tytuł i opcjonalna podpowiedź", async () => {
+  const ref = doc(as("telefon-ani"), "events", EVENT, "members", "m-ania");
+  const surprise = { title: "", note: "", surprise: true };
+  const hinted = { title: "", note: "Lubię kryminały", surprise: true };
+  await assertSucceeds(updateDoc(ref, { wishes: [surprise, surprise] }));
+  await assertSucceeds(updateDoc(ref, { wishes: [{ ...WISHES[0], surprise: false }, hinted] }));
+  await assertFails(updateDoc(ref, { wishes: [{ title: "", note: "", surprise: false }, hinted] }));
+  await assertFails(updateDoc(ref, { wishes: [{ title: "", note: "", surprise: "tak" }, hinted] }));
+  await assertFails(updateDoc(ref, { wishes: [{ title: "", note: "x".repeat(501), surprise: true }, hinted] }));
+});
+
+test("budżet: organizator zmienia go w każdej chwili, nikt inny", async () => {
+  const adminRef = doc(as("admin"), "events", EVENT);
+  await assertSucceeds(updateDoc(adminRef, { budget: "do 150 zł" }));
+  await assertSucceeds(updateDoc(adminRef, { budget: "" }));
+  await setStatus("drawn");
+  await assertSucceeds(updateDoc(adminRef, { budget: "do 200 zł" }));
+  await assertFails(updateDoc(adminRef, { budget: "x".repeat(61) }));
+  await assertFails(updateDoc(adminRef, { budget: 150 }));
+  await assertFails(updateDoc(adminRef, { name: "Inna nazwa" }));
+  await assertFails(updateDoc(doc(as("ktos"), "events", EVENT), { budget: "1 zł" }));
+});
+
 test("po rozpoczęciu losowania życzeń nie można zmieniać", async () => {
   const ref = doc(as("telefon-ani"), "events", EVENT, "members", "m-ania");
   await setStatus("drawing");

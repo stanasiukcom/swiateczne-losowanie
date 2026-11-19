@@ -14,14 +14,16 @@ can **reserve** the gift they will buy so the other one doesn't buy the same thi
 1. **Organiser** opens the site, creates an event and gets a private *organiser link*.
 2. In the panel they add every family member (themselves too) and send each one a personal link
    (share sheet on phones, copy otherwise).
-3. Each **member** opens their link and enters 2 wishes (title + optional details/shop link).
-   The panel shows live who is done.
+3. Each **member** opens their link and fills in 2 wishes. Each one is either a specific gift
+   (name + optional details/shop link) or a **surprise** ("Niespodzianka") with an optional hint
+   for the Santa. The panel shows live who is done.
 4. When everyone is ready the organiser starts the **draw**. Wishes and the member list are then locked.
 5. The same personal links now show the 2 drawn people and their wishes. Tapping
    "Kupię ten prezent" reserves a gift; the other Santa sees it as taken in real time.
    The recipient never sees who drew them or what is reserved.
 
-The organiser can undo the draw ("Cofnij losowanie") and run it again if something went wrong.
+The organiser can change the gift budget at any time (everyone sees the new amount immediately)
+and can undo the draw ("Cofnij losowanie") and run it again if something went wrong.
 
 ## Setup
 

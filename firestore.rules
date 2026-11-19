@@ -22,11 +22,15 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/events/$(eventId)/admins/$(request.auth.uid));
     }
 
+    // Życzenie: konkretny prezent (tytuł wymagany) albo niespodzianka (surprise == true,
+    // tytuł pusty, opcjonalna podpowiedź w polu note).
     function validWish(w) {
       return w is map
-        && w.keys().hasOnly(['title', 'note'])
-        && w.title is string && w.title.size() > 0 && w.title.size() <= 120
-        && w.note is string && w.note.size() <= 500;
+        && w.keys().hasOnly(['title', 'note', 'surprise'])
+        && w.title is string && w.title.size() <= 120
+        && w.note is string && w.note.size() <= 500
+        && w.get('surprise', false) is bool
+        && (w.get('surprise', false) == true || w.title.size() > 0);
     }
 
     function validClaim(c) {
@@ -45,9 +49,11 @@ service cloud.firestore {
         && request.resource.data.status == 'collecting'
         && request.resource.data.adminHash is string && request.resource.data.adminHash.size() == 64;
 
+      // Organizator zmienia etap losowania i budżet (w każdej chwili); nazwy i skrótu tokenu nie.
       allow update: if isAdmin(eventId)
-        && request.resource.data.adminHash == resource.data.adminHash
-        && request.resource.data.status in ['collecting', 'drawing', 'drawn'];
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'budget', 'drawnAt'])
+        && request.resource.data.status in ['collecting', 'drawing', 'drawn']
+        && request.resource.data.budget is string && request.resource.data.budget.size() <= 60;
 
       allow delete: if false;
 
