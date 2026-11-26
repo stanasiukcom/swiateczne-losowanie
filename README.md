@@ -58,7 +58,9 @@ The workflow needs one repository secret, set up once:
 
 1. In the [Google Cloud console](https://console.cloud.google.com/iam-admin/serviceaccounts?project=swiateczne-losowanie-app)
    create a service account (e.g. `github-deploy`) with the roles **Firebase Hosting Admin**,
-   **Firebase Rules Admin**, **Service Account User** and **API Keys Viewer**.
+   **Firebase Rules Admin**, **Service Account User**, **API Keys Viewer** and
+   **Service Usage Consumer** (`roles/serviceusage.serviceUsageConsumer` – the CLI needs it to check
+   that the Firestore and Hosting APIs are enabled; without it the deploy fails with HTTP 403).
 2. Open the new account → **Keys → Add key → Create new key → JSON**. A `.json` file downloads.
 3. In the GitHub repo: **Settings → Environments → `prod` → Environment secrets → Add secret**,
    name `FIREBASE_SERVICE_ACCOUNT`, value = the whole contents of that file. Then delete the file.
