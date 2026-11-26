@@ -1,5 +1,12 @@
 // Czysta logika losowania – bez Firebase, żeby dało się ją testować w Node.
 
+export const MIN_GIFTS = 1;
+export const MAX_GIFTS = 5;
+export const DEFAULT_GIFTS = 2;
+
+/** Najmniejsza liczba uczestników przy k prezentach na osobę (każdy daje k różnym osobom, nie sobie). */
+export const minMembers = (k) => Math.max(3, k + 1);
+
 /** Losowa liczba z [0, 1) z kryptograficznego generatora. */
 export function cryptoRandom() {
   const buf = new Uint32Array(1);
@@ -33,51 +40,82 @@ function shuffled(n, rng) {
 }
 
 /**
- * Losuje dla n osób po 2 różne osoby do obdarowania.
- * Gwarancje: nikt nie losuje siebie, nikt nie losuje tej samej osoby dwa razy,
- * każdy jest obdarowywany dokładnie przez 2 różne osoby.
- *
- * @returns {number[][]} result[i] = [a, b] – indeksy osób, którym i robi prezent
+ * Jedna "warstwa" losowania: każdy dostaje jedną nową osobę do obdarowania, każdy jest
+ * obdarowany dokładnie raz, nikt nie losuje siebie ani osoby wylosowanej we wcześniejszej warstwie.
+ * Losowa kolejność + losowy wybór spośród dozwolonych; przy ślepym zaułku – ponowna próba.
  */
-export function drawAssignments(n, rng = cryptoRandom) {
-  if (!Number.isInteger(n) || n < 3) {
-    throw new Error("Do losowania potrzeba co najmniej 3 osób");
-  }
-  // Dwie niezależne losowe permutacje bez punktów stałych, różne na każdej pozycji.
-  for (let attempt = 0; attempt < 5000; attempt++) {
-    const a = shuffled(n, rng);
-    const b = shuffled(n, rng);
+function drawLayer(n, taken, rng) {
+  for (let tries = 0; tries < 50; tries++) {
+    const free = new Set(Array.from({ length: n }, (_, i) => i));
+    const layer = new Array(n);
     let ok = true;
-    for (let i = 0; i < n; i++) {
-      if (a[i] === i || b[i] === i || a[i] === b[i]) {
+    for (const giver of shuffled(n, rng)) {
+      const options = [...free].filter((r) => r !== giver && !taken[giver].includes(r));
+      if (!options.length) {
         ok = false;
         break;
       }
+      const pick = options[Math.floor(rng() * options.length)];
+      layer[giver] = pick;
+      free.delete(pick);
     }
-    if (ok) return a.map((x, i) => [x, b[i]]);
+    if (ok) return layer;
   }
-  // Awaryjnie (praktycznie nieosiągalne): losowy okrąg, każdy daje dwóm następnym.
+  return null;
+}
+
+/** Wariant zawsze poprawny: losowy okrąg, każdy daje osobom stojącym o losowe, stałe odstępy dalej. */
+export function circleAssignments(n, k, rng = cryptoRandom) {
   const order = shuffled(n, rng);
+  const offsets = shuffled(n - 1, rng)
+    .slice(0, k)
+    .map((x) => x + 1);
   const result = new Array(n);
-  for (let k = 0; k < n; k++) {
-    result[order[k]] = [order[(k + 1) % n], order[(k + 2) % n]];
+  for (let p = 0; p < n; p++) {
+    result[order[p]] = offsets.map((o) => order[(p + o) % n]);
   }
   return result;
 }
 
+/**
+ * Losuje dla n osób po k różnych osób do obdarowania.
+ * Gwarancje: nikt nie losuje siebie, nikt nie losuje tej samej osoby dwa razy,
+ * każdy jest obdarowywany dokładnie przez k różnych osób.
+ *
+ * @returns {number[][]} result[i] – indeksy osób, którym i robi prezent (k elementów)
+ */
+export function drawAssignments(n, k = DEFAULT_GIFTS, rng = cryptoRandom) {
+  if (!Number.isInteger(k) || k < MIN_GIFTS || k > MAX_GIFTS) {
+    throw new Error(`Liczba prezentów musi być od ${MIN_GIFTS} do ${MAX_GIFTS}`);
+  }
+  if (!Number.isInteger(n) || n < minMembers(k)) {
+    throw new Error(`Do losowania potrzeba co najmniej ${minMembers(k)} osób`);
+  }
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const result = Array.from({ length: n }, () => []);
+    let ok = true;
+    for (let layer = 0; layer < k && ok; layer++) {
+      const picks = drawLayer(n, result, rng);
+      if (picks) picks.forEach((r, giver) => result[giver].push(r));
+      else ok = false;
+    }
+    if (ok) return result;
+  }
+  return circleAssignments(n, k, rng);
+}
+
 /** Sprawdza poprawność wyniku losowania (używane w testach i przed zapisem). */
-export function isValidAssignment(result) {
+export function isValidAssignment(result, k = DEFAULT_GIFTS) {
   const n = result.length;
   const received = new Array(n).fill(0);
   for (let i = 0; i < n; i++) {
-    const pair = result[i];
-    if (!Array.isArray(pair) || pair.length !== 2) return false;
-    const [a, b] = pair;
-    if (a === i || b === i || a === b) return false;
-    for (const x of pair) {
-      if (!Number.isInteger(x) || x < 0 || x >= n) return false;
+    const picks = result[i];
+    if (!Array.isArray(picks) || picks.length !== k) return false;
+    if (new Set(picks).size !== k) return false;
+    for (const x of picks) {
+      if (!Number.isInteger(x) || x < 0 || x >= n || x === i) return false;
       received[x]++;
     }
   }
-  return received.every((c) => c === 2);
+  return received.every((c) => c === k);
 }

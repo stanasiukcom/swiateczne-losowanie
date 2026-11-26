@@ -33,6 +33,25 @@ service cloud.firestore {
         && (w.get('surprise', false) == true || w.title.size() > 0);
     }
 
+    // Liczba prezentów na osobę (starsze wydarzenia bez tego pola mają 2).
+    function giftCountOf(data) {
+      return data.get('giftCount', 2);
+    }
+
+    function validGiftCount(n) {
+      return n is int && n >= 1 && n <= 5;
+    }
+
+    // Dokładnie n poprawnych życzeń (reguły nie mają pętli – sprawdzamy do 5 pozycji).
+    function validWishes(ws, n) {
+      return ws is list && ws.size() == n
+        && validWish(ws[0])
+        && (n < 2 || validWish(ws[1]))
+        && (n < 3 || validWish(ws[2]))
+        && (n < 4 || validWish(ws[3]))
+        && (n < 5 || validWish(ws[4]));
+    }
+
     function validClaim(c) {
       return c == null || (c is string && c.size() <= 40);
     }
@@ -42,18 +61,22 @@ service cloud.firestore {
       allow list: if false;
 
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['name', 'budget', 'status', 'adminHash', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['name', 'budget', 'giftCount', 'status', 'adminHash', 'createdAt'])
+        && validGiftCount(request.resource.data.giftCount)
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
         && request.resource.data.budget is string && request.resource.data.budget.size() <= 60
         && request.resource.data.status == 'collecting'
         && request.resource.data.adminHash is string && request.resource.data.adminHash.size() == 64;
 
-      // Organizator zmienia etap losowania i budżet (w każdej chwili); nazwy i skrótu tokenu nie.
+      // Organizator zmienia etap losowania, budżet (w każdej chwili) i liczbę prezentów
+      // (tylko przed losowaniem); nazwy i skrótu tokenu nie.
       allow update: if isAdmin(eventId)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'budget', 'drawnAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'budget', 'giftCount', 'drawnAt'])
         && request.resource.data.status in ['collecting', 'drawing', 'drawn']
-        && request.resource.data.budget is string && request.resource.data.budget.size() <= 60;
+        && request.resource.data.budget is string && request.resource.data.budget.size() <= 60
+        && validGiftCount(giftCountOf(request.resource.data))
+        && (giftCountOf(request.resource.data) == giftCountOf(resource.data) || resource.data.status == 'collecting');
 
       allow delete: if false;
 
@@ -79,10 +102,7 @@ service cloud.firestore {
             // uczestnik może zmieniać wyłącznie swoje życzenia i tylko przed losowaniem
             signedIn()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['wishes', 'updatedAt'])
-            && request.resource.data.wishes is list
-            && request.resource.data.wishes.size() == 2
-            && validWish(request.resource.data.wishes[0])
-            && validWish(request.resource.data.wishes[1])
+            && validWishes(request.resource.data.wishes, giftCountOf(eventData(eventId)))
             && eventData(eventId).status == 'collecting'
           );
       }
@@ -96,9 +116,12 @@ service cloud.firestore {
         allow update: if signedIn()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claims'])
           && request.resource.data.claims is map
-          && request.resource.data.claims.keys().hasOnly(['0', '1'])
+          && request.resource.data.claims.keys().hasOnly(['0', '1', '2', '3', '4'])
           && validClaim(request.resource.data.claims.get('0', null))
-          && validClaim(request.resource.data.claims.get('1', null));
+          && validClaim(request.resource.data.claims.get('1', null))
+          && validClaim(request.resource.data.claims.get('2', null))
+          && validClaim(request.resource.data.claims.get('3', null))
+          && validClaim(request.resource.data.claims.get('4', null));
       }
     }
   }

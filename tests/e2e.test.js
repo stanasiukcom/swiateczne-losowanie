@@ -18,11 +18,11 @@ let browser;
 const contexts = [];
 
 /** Każdy "telefon" to osobny kontekst = osobny anonimowy użytkownik Firebase. */
-async function openPhone(url) {
+async function openPhone(url, { locale = "pl-PL" } = {}) {
   const context = await browser.newContext({
     ...PHONE,
     defaultBrowserType: undefined,
-    locale: "pl-PL",
+    locale,
     reducedMotion: SHOTS ? "no-preference" : "reduce",
   });
   contexts.push(context);
@@ -42,8 +42,26 @@ async function openPhone(url) {
 async function shot(page, name) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
+  // bez komunikatów (toastów) na zrzutach
+  await page.waitForFunction(() => !document.getElementById("toast").classList.contains("show"), null, { timeout: 8000 });
   await page.waitForTimeout(600);
   await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true });
+}
+
+/** Zrzut w proporcjach ekranu telefonu (390×844), przewinięty do wskazanego elementu – do grafiki promocyjnej. */
+async function phoneShot(page, name, target) {
+  if (!SHOTS) return;
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  // najpierw czekamy, aż zniknie komunikat i skończy się płynne przewijanie strony
+  await page.waitForFunction(() => !document.getElementById("toast").classList.contains("show"), null, { timeout: 8000 });
+  await page.waitForTimeout(500);
+  await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), target
+    ? await target.evaluate((el) => el.getBoundingClientRect().top + window.scrollY - 12)
+    : 0);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
+  await page.setViewportSize(size);
 }
 
 before(async () => {
@@ -212,12 +230,12 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
   await cardOf(santa1).getByRole("button", { name: CLAIM }).first().click();
   await cardOf(santa1).getByText(MINE).waitFor();
   // drugi Mikołaj widzi blokadę na żywo i może wziąć tylko drugi prezent
-  await cardOf(santa2).getByText("Zarezerwowane przez drugiego Mikołaja").waitFor();
+  await cardOf(santa2).getByText("Zarezerwowane przez innego Mikołaja").waitFor();
   assert.equal(await cardOf(santa2).getByRole("button", { name: CLAIM }).count(), 1);
   await shot(phones[santa2], "08-wyniki-rezerwacje");
   await cardOf(santa2).getByRole("button", { name: CLAIM }).click();
   await cardOf(santa2).getByText(MINE).waitFor();
-  await cardOf(santa1).getByText("Zarezerwowane przez drugiego Mikołaja").waitFor();
+  await cardOf(santa1).getByText("Zarezerwowane przez innego Mikołaja").waitFor();
   assert.equal(await cardOf(santa1).getByRole("button", { name: CLAIM }).count(), 0);
 
   // zwolnienie rezerwacji odblokowuje prezent u drugiej osoby
@@ -307,4 +325,151 @@ test("duża rodzina: 14 osób losuje bez błędów", async () => {
   }
   assert.equal(Object.keys(received).length, N);
   assert.ok(Object.values(received).every((count) => count === 2));
+});
+
+test("English + gift count changed from 1 to 3 before the draw", async () => {
+  const PEOPLE = {
+    Alice: [
+      { title: "Cosy reindeer slippers", note: "Size 6, red if possible" },
+      { title: "LEGO Botanical orchid", note: "https://example.com/lego-orchid" },
+      { surprise: true, note: "I love dark chocolate and crime novels" },
+    ],
+    Bob: [
+      { title: "Board game: Ticket to Ride", note: "" },
+      { title: "Warm winter gloves", note: "Size L, dark blue" },
+      { surprise: true, note: "" },
+    ],
+    "Grandma Rose": [
+      { title: "A family photo calendar", note: "With pictures of the grandkids" },
+      { title: "Lavender hand cream", note: "" },
+      { title: "Crossword puzzle book", note: "" },
+    ],
+    "Uncle Dave": [
+      { title: "Travel coffee mug", note: "Must fit a car cup holder" },
+      { surprise: true, note: "Anything for the garden" },
+      { title: "Wool socks", note: "" },
+    ],
+  };
+  const NAMES = Object.keys(PEOPLE);
+  const en = { locale: "en-GB" };
+
+  /* --- English is picked from the browser; the switch works both ways --- */
+  const admin = await openPhone(BASE, en);
+  await admin.getByRole("heading", { name: "Christmas Gift Draw" }).waitFor();
+  assert.equal(await admin.evaluate(() => document.documentElement.lang), "en");
+  await admin.getByRole("button", { name: "PL", exact: true }).click();
+  await admin.getByRole("heading", { name: "Świąteczne Losowanie" }).waitFor();
+  assert.equal(await admin.evaluate(() => document.documentElement.lang), "pl");
+  await admin.getByRole("button", { name: "EN", exact: true }).click();
+  await admin.getByRole("heading", { name: "Christmas Gift Draw" }).waitFor();
+  await admin.getByText("Merry Christmas!").waitFor();
+  await shot(admin, "en-01-start");
+
+  await admin.getByLabel("Event name").fill("Christmas at the Smiths' 2026");
+  await admin.getByLabel(/Budget per gift/).fill("up to £30");
+  await admin.getByLabel("Gifts per person").selectOption("1");
+  await admin.getByRole("button", { name: /Create the draw/ }).click();
+  await admin.getByText("Organiser panel").waitFor();
+  for (const name of NAMES) {
+    await admin.getByLabel("Add a person").fill(name);
+    await admin.getByRole("button", { name: "Add", exact: true }).click();
+    await admin.locator(".member-name", { hasText: name }).waitFor();
+  }
+  await admin.getByText("0 of 4 people have written their wishes").waitFor();
+  const links = {};
+  for (const name of NAMES) {
+    links[name] = await admin.locator(".member", { hasText: name }).getByRole("link", { name: "Open" }).getAttribute("href");
+  }
+
+  /* --- with 1 gift per person everyone writes a single wish --- */
+  const phones = {};
+  for (const name of NAMES) {
+    const page = (phones[name] = await openPhone(links[name], en));
+    await page.getByRole("heading", { name: `Hi, ${name}!` }).waitFor();
+    assert.equal(await page.locator("fieldset.wish").count(), 1);
+    await page.locator("#wish-title-0").fill(PEOPLE[name][0].title);
+    await page.locator("#wish-note-0").fill(PEOPLE[name][0].note);
+    await page.getByRole("button", { name: /Send your letter to Santa/ }).click();
+    await page.getByText("Your letter reached Santa!").waitFor();
+  }
+  await admin.getByText("4 of 4 people have written their wishes").waitFor();
+
+  // unsaved text survives a language switch
+  await phones.Alice.locator("#wish-note-0").fill("Size 6, red if possible!");
+  await phones.Alice.getByRole("button", { name: "PL", exact: true }).click();
+  await phones.Alice.getByRole("heading", { name: "Cześć, Alice!" }).waitFor();
+  assert.equal(await phones.Alice.locator("#wish-note-0").inputValue(), "Size 6, red if possible!");
+  await phones.Alice.getByRole("button", { name: "EN", exact: true }).click();
+  await phones.Alice.getByRole("heading", { name: "Hi, Alice!" }).waitFor();
+
+  /* --- the organiser raises it to 3: everyone must complete their letter --- */
+  await admin.getByLabel("Gifts per person").selectOption("3");
+  await admin.getByText("Gifts per person: 3").waitFor();
+  await admin.getByText("0 of 4 people have written their wishes").waitFor();
+  await admin.getByText(/Still waiting for: Alice, Bob, Grandma Rose, Uncle Dave/).waitFor();
+
+  // Alice's open page grows to 3 slots live, keeping her saved wish and her unsaved edit
+  await phones.Alice.locator("fieldset.wish").nth(2).waitFor();
+  await phones.Alice.getByText("changed the number of gifts to 3").waitFor();
+  assert.equal(await phones.Alice.locator("#wish-title-0").inputValue(), "Cosy reindeer slippers");
+  assert.equal(await phones.Alice.locator("#wish-note-0").inputValue(), "Size 6, red if possible!");
+
+  for (const name of NAMES) {
+    const page = phones[name];
+    await page.locator("fieldset.wish").nth(2).waitFor();
+    for (const i of [1, 2]) {
+      const wish = PEOPLE[name][i];
+      if (wish.surprise) await page.locator(`label[for=wish-kind-${i}-surprise]`).click();
+      else await page.locator(`#wish-title-${i}`).fill(wish.title);
+      await page.locator(`#wish-note-${i}`).fill(wish.note);
+    }
+    if (name === "Alice") await shot(page, "en-03-letter");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByText("Your letter reached Santa!").waitFor();
+    if (name === "Alice") await phoneShot(page, "promo-letter", page.locator("fieldset.wish").nth(1));
+  }
+  await admin.getByText("4 of 4 people have written their wishes").waitFor();
+  await admin.getByText("Everyone's ready").waitFor();
+  await shot(admin, "en-02-panel");
+
+  /* --- draw: with 4 people and 3 gifts, everyone buys for all the others --- */
+  await admin.getByRole("button", { name: /Start the draw/ }).click();
+  await admin.getByRole("heading", { name: /The draw is done/ }).waitFor();
+  assert.equal(await admin.getByLabel("Gifts per person").isDisabled(), true);
+  await admin.getByText("only be changed before the draw").waitFor();
+
+  for (const name of NAMES) {
+    const page = phones[name];
+    await page.getByRole("heading", { name: `Ho, ho, ho, ${name}!` }).waitFor();
+    await page.getByText("you're Santa for three people").waitFor();
+    await page.locator(".gift-cover").nth(2).waitFor();
+    assert.equal(await page.locator(".gift-cover").count(), 3);
+    await page.getByText("Tap to reveal your third person").waitFor();
+    if (name === "Bob") {
+      await shot(page, "en-04-covers");
+      await phoneShot(page, "promo-covers");
+    }
+    for (let i = 0; i < 3; i++) await page.locator(".gift-cover").first().click();
+    await page.locator(".recipient").nth(2).waitFor();
+    const names = (await page.locator(".recipient h2").allTextContents()).sort();
+    assert.deepEqual(names, NAMES.filter((n) => n !== name).sort());
+  }
+
+  // reservations work on 3-gift lists, one gift per Santa per person
+  const alice = phones.Alice;
+  const roseCard = alice.locator(".recipient", { has: alice.getByRole("heading", { name: "Grandma Rose" }) });
+  await roseCard.getByRole("button", { name: /I'll buy this gift/ }).nth(0).click();
+  await roseCard.getByText("You're buying this gift").waitFor();
+  await roseCard.getByRole("button", { name: /I'll buy this gift/ }).nth(1).click(); // switches the reservation
+  await alice.getByText("Reserved!").waitFor();
+  assert.equal(await roseCard.getByText("You're buying this gift").count(), 1);
+  const bobCard = alice.locator(".recipient", { has: alice.getByRole("heading", { name: "Bob" }) });
+  await bobCard.getByRole("button", { name: /I'll prepare the surprise/ }).click();
+  await bobCard.getByText("You're preparing this surprise").waitFor();
+  const bob = phones.Bob;
+  const roseForBob = bob.locator(".recipient", { has: bob.getByRole("heading", { name: "Grandma Rose" }) });
+  await roseForBob.getByText("Reserved by another Santa").waitFor();
+  await alice.locator(".recipient").first().scrollIntoViewIfNeeded();
+  await shot(alice, "en-05-results");
+  await phoneShot(alice, "promo-results");
 });

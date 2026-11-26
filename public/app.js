@@ -5,6 +5,7 @@ import {
   doc,
   collection,
   getDoc,
+  getDocFromServer,
   getDocsFromServer,
   setDoc,
   updateDoc,
@@ -14,9 +15,17 @@ import {
   runTransaction,
   serverTimestamp,
 } from "./firebase.js";
-import { drawAssignments, isValidAssignment, randomId } from "./draw.js";
+import {
+  drawAssignments,
+  isValidAssignment,
+  randomId,
+  minMembers,
+  MIN_GIFTS,
+  MAX_GIFTS,
+  DEFAULT_GIFTS,
+} from "./draw.js";
+import { t, getLang, setLang, LANGS } from "./i18n.js";
 
-const MIN_MEMBERS = 3;
 const $app = document.getElementById("app");
 
 /* ------------------------------------------------------------------ */
@@ -41,6 +50,8 @@ function linkify(text) {
     .join("");
 }
 
+const range = (n) => Array.from({ length: n }, (_, i) => i);
+
 let toastTimer;
 function toast(message, isError = false) {
   const el = document.getElementById("toast");
@@ -50,7 +61,7 @@ function toast(message, isError = false) {
   toastTimer = setTimeout(() => (el.className = "toast"), isError ? 5000 : 2800);
 }
 
-function reportError(err, message = "Coś poszło nie tak. Sprawdź połączenie z internetem i spróbuj ponownie.") {
+function reportError(err, message = t("genericError")) {
   console.error(err);
   toast(message, true);
 }
@@ -85,14 +96,22 @@ async function shareMessage(message) {
     }
   }
   await copyText(message);
-  toast("Skopiowano wiadomość z linkiem 📋");
+  toast(t("copiedMessage"));
 }
 
 const baseUrl = () => `${location.origin}${location.pathname}`;
 const adminLink = (eventId, adminToken) => `${baseUrl()}#e=${eventId}&a=${adminToken}`;
 const memberLink = (eventId, memberToken) => `${baseUrl()}#e=${eventId}&m=${memberToken}`;
 
-const isReady = (member) => Array.isArray(member.wishes) && member.wishes.length === 2;
+/** Liczba prezentów na osobę w wydarzeniu (starsze wydarzenia nie mają tego pola → 2). */
+function giftCountOf(event) {
+  const k = Number(event?.giftCount ?? DEFAULT_GIFTS);
+  return Number.isInteger(k) && k >= MIN_GIFTS && k <= MAX_GIFTS ? k : DEFAULT_GIFTS;
+}
+
+const wishCount = (member) => (Array.isArray(member.wishes) ? member.wishes.length : 0);
+const isReady = (member, k) => wishCount(member) >= k;
+const isSurprise = (wish) => wish?.surprise === true;
 
 /** Pamięć lokalna (losowania utworzone na tym urządzeniu, odkryte karty). */
 const store = {
@@ -131,7 +150,7 @@ function hero({ icon = "🎄", eyebrow = "", title, text = "", budget = null }) 
 }
 
 function budgetPill(budget) {
-  return `<div class="budget" data-budget ${budget ? "" : "hidden"}>💰 Budżet na prezent:
+  return `<div class="budget" data-budget ${budget ? "" : "hidden"}>${esc(t("budgetPill"))}
     <span data-budget-value>${esc(budget)}</span></div>`;
 }
 
@@ -143,20 +162,22 @@ function updateBudget(budget) {
   });
 }
 
-const isSurprise = (wish) => wish?.surprise === true;
+function setTitle(title) {
+  document.title = title ? `${title} – ${t("appName")}` : `${t("appName")} 🎄`;
+}
 
 function renderMessage({ icon, title, text }) {
-  document.title = `${title} – Świąteczne Losowanie`;
+  setTitle(title);
   $app.innerHTML = `
     ${hero({ icon, title })}
     <section class="card candy center">
       <p>${esc(text)}</p>
-      <p><a class="btn outline" href="${esc(baseUrl())}">Strona główna</a></p>
+      <p><a class="btn outline" href="${esc(baseUrl())}">${esc(t("homePage"))}</a></p>
     </section>`;
 }
 
 function renderLoading() {
-  $app.innerHTML = `<div class="loading"><div class="loading-icon">❄️</div><p>Ładowanie…</p></div>`;
+  $app.innerHTML = `<div class="loading"><div class="loading-icon">❄️</div><p>${esc(t("loading"))}</p></div>`;
 }
 
 /** Zapisuje dużo operacji w małych paczkach (limity reguł bezpieczeństwa Firestore). */
@@ -169,13 +190,37 @@ async function commitChunked(operations, chunkSize = 8) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Język                                                              */
+/* ------------------------------------------------------------------ */
+
+function applyLanguage() {
+  document.documentElement.lang = getLang();
+  document.getElementById("footer").textContent = t("footer");
+  const nav = document.getElementById("lang-switch");
+  nav.setAttribute("aria-label", t("langGroup"));
+  nav.innerHTML = LANGS.map(
+    (lang) =>
+      `<button type="button" data-lang="${lang}" aria-pressed="${lang === getLang()}"
+               lang="${lang}">${lang.toUpperCase()}</button>`,
+  ).join("");
+}
+
+document.getElementById("lang-switch").addEventListener("click", (ev) => {
+  const lang = ev.target.closest("[data-lang]")?.dataset.lang;
+  if (!lang || lang === getLang()) return;
+  setLang(lang);
+  applyLanguage();
+  route({ keepScroll: true });
+});
+
+/* ------------------------------------------------------------------ */
 /* Router                                                             */
 /* ------------------------------------------------------------------ */
 
 let cleanups = [];
 let routeSeq = 0;
 
-function route() {
+function route({ keepScroll = false } = {}) {
   cleanups.forEach((fn) => fn());
   cleanups = [];
   const seq = ++routeSeq;
@@ -185,14 +230,10 @@ function route() {
     onCleanup: (fn) => cleanups.push(fn),
   };
 
-  window.scrollTo(0, 0);
+  if (!keepScroll) window.scrollTo(0, 0);
 
   if (!isConfigured) {
-    renderMessage({
-      icon: "🛠️",
-      title: "Jeszcze chwilka…",
-      text: "Aplikacja nie została jeszcze połączona z Firebase. Uzupełnij plik firebase-config.js (instrukcja w README).",
-    });
+    renderMessage({ icon: "🛠️", title: t("notConfiguredTitle"), text: t("notConfiguredText") });
     return;
   }
 
@@ -209,52 +250,56 @@ function route() {
   Promise.resolve(view).catch((err) => {
     if (!ctx.alive()) return;
     console.error(err);
-    renderMessage({
-      icon: "🌨️",
-      title: "Ups, zawiało…",
-      text: "Nie udało się wczytać danych. Sprawdź połączenie z internetem i odśwież stronę.",
-    });
+    renderMessage({ icon: "🌨️", title: t("loadErrorTitle"), text: t("loadErrorText") });
   });
 }
 
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => route());
 
 /* ------------------------------------------------------------------ */
 /* Strona główna – tworzenie losowania                                */
 /* ------------------------------------------------------------------ */
 
+function giftCountOptions(selected) {
+  return range(MAX_GIFTS - MIN_GIFTS + 1)
+    .map((i) => i + MIN_GIFTS)
+    .map((n) => `<option value="${n}" ${n === selected ? "selected" : ""}>${esc(t("giftCountOption", n))}</option>`)
+    .join("");
+}
+
 function homeView() {
-  document.title = "Świąteczne Losowanie 🎄";
+  setTitle("");
   const saved = store.get("swieta:events", []);
 
   $app.innerHTML = `
-    ${hero({
-      icon: "🎄",
-      title: "Świąteczne Losowanie",
-      text: "Rodzinna wymiana prezentów: każdy wpisuje 2 życzenia i losuje 2 osoby, dla których zostaje Mikołajem.",
-    })}
+    ${hero({ icon: "🎄", title: t("appName"), text: t("homeIntro") })}
 
     <section class="card candy">
-      <h2>Zorganizuj losowanie</h2>
+      <h2>${esc(t("createTitle"))}</h2>
       <form id="create-form" autocomplete="off">
         <div class="field">
-          <label for="ev-name">Nazwa wydarzenia</label>
+          <label for="ev-name">${esc(t("eventName"))}</label>
           <input id="ev-name" name="name" type="text" maxlength="80" required
-                 placeholder="np. Wigilia u Kowalskich 2026">
+                 placeholder="${esc(t("eventNamePh"))}">
         </div>
         <div class="field">
-          <label for="ev-budget">Budżet na jeden prezent <span class="opt">(opcjonalnie)</span></label>
-          <input id="ev-budget" name="budget" type="text" maxlength="60" placeholder="np. do 100 zł">
+          <label for="ev-budget">${esc(t("budgetLabel"))} <span class="opt">${esc(t("optional"))}</span></label>
+          <input id="ev-budget" name="budget" type="text" maxlength="60" placeholder="${esc(t("budgetPh"))}">
         </div>
-        <button class="btn primary block" type="submit">Utwórz losowanie 🎁</button>
+        <div class="field">
+          <label for="ev-gifts">${esc(t("giftCountLabel"))}</label>
+          <select id="ev-gifts" name="gifts">${giftCountOptions(DEFAULT_GIFTS)}</select>
+          <p class="help">${esc(t("giftCountHelp"))}</p>
+        </div>
+        <button class="btn primary block" type="submit">${esc(t("createBtn"))}</button>
       </form>
     </section>
 
     ${
       saved.length
         ? `<section class="card">
-            <h2>Twoje losowania</h2>
-            <p class="muted">Utworzone na tym urządzeniu:</p>
+            <h2>${esc(t("yourDraws"))}</h2>
+            <p class="muted">${esc(t("createdHere"))}</p>
             ${saved
               .map(
                 (e) => `<p><a class="btn outline block" href="#e=${esc(e.eventId)}&a=${esc(e.adminToken)}">
@@ -266,22 +311,20 @@ function homeView() {
     }
 
     <section class="card">
-      <h2>Jak to działa?</h2>
-      <ol class="steps">
-        <li>Organizator dodaje wszystkich członków rodziny i wysyła każdemu osobisty link.</li>
-        <li>Każdy wpisuje 2 prezenty, o których marzy.</li>
-        <li>Organizator uruchamia losowanie – każdy dostaje 2 osoby do obdarowania.</li>
-        <li>Rezerwujesz prezent, który kupisz, żeby drugi Mikołaj nie kupił tego samego.</li>
-      </ol>
+      <h2>${esc(t("howTitle"))}</h2>
+      <ol class="steps">${t("how")
+        .map((step) => `<li>${esc(step)}</li>`)
+        .join("")}</ol>
     </section>
 
-    <p class="footnote">Masz zaproszenie? Otwórz link otrzymany od organizatora.</p>`;
+    <p class="footnote">${esc(t("invitedNote"))}</p>`;
 
   const form = document.getElementById("create-form");
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const name = form.name.value.trim();
     const budget = form.budget.value.trim();
+    const giftCount = Number(form.gifts.value);
     if (!name) return;
     const button = form.querySelector("button");
     button.disabled = true;
@@ -292,6 +335,7 @@ function homeView() {
       await setDoc(doc(db, "events", eventId), {
         name,
         budget,
+        giftCount,
         status: "collecting",
         adminHash: await sha256Hex(adminToken),
         createdAt: serverTimestamp(),
@@ -318,7 +362,7 @@ async function adminView(ctx, eventId, adminToken) {
   const eventSnap = await getDoc(eventRef);
   if (!ctx.alive()) return;
   if (!eventSnap.exists()) {
-    renderMessage({ icon: "🧐", title: "Nie ma takiego losowania", text: "Sprawdź, czy link jest kompletny." });
+    renderMessage({ icon: "🧐", title: t("noEventTitle"), text: t("noEventText") });
     return;
   }
 
@@ -328,64 +372,64 @@ async function adminView(ctx, eventId, adminToken) {
   } catch (err) {
     if (!ctx.alive()) return;
     if (err.code !== "permission-denied") throw err;
-    renderMessage({
-      icon: "🔒",
-      title: "Nieprawidłowy link organizatora",
-      text: "Ten link nie daje dostępu do panelu organizatora. Sprawdź, czy został skopiowany w całości.",
-    });
+    renderMessage({ icon: "🔒", title: t("badAdminTitle"), text: t("badAdminText") });
     return;
   }
   if (!ctx.alive()) return;
 
   const state = { event: eventSnap.data(), members: [], membersLoaded: false, busy: false };
   rememberEvent(eventId, adminToken, state.event.name);
-  document.title = `${state.event.name} – panel organizatora`;
+  document.title = t("adminDocTitle", state.event.name);
 
   $app.innerHTML = `
-    ${hero({ icon: "🎅", eyebrow: "Panel organizatora", title: state.event.name, budget: state.event.budget })}
+    ${hero({ icon: "🎅", eyebrow: t("adminEyebrow"), title: state.event.name, budget: state.event.budget })}
 
     <section class="card candy" id="a-status"></section>
 
     <section class="card">
-      <h2>Uczestnicy</h2>
+      <h2>${esc(t("participants"))}</h2>
       <form id="add-form" autocomplete="off">
-        <label for="add-name">Dodaj osobę</label>
+        <label for="add-name">${esc(t("addPerson"))}</label>
         <div class="add-row">
-          <input id="add-name" type="text" maxlength="40" placeholder="np. Babcia Krysia" enterkeyhint="done">
-          <button class="btn green" type="submit">Dodaj</button>
+          <input id="add-name" type="text" maxlength="40" placeholder="${esc(t("addPersonPh"))}" enterkeyhint="done">
+          <button class="btn green" type="submit">${esc(t("add"))}</button>
         </div>
       </form>
       <ul class="members" id="a-members"></ul>
     </section>
 
     <section class="card">
-      <h2>💰 Budżet</h2>
+      <h2>${esc(t("settingsTitle"))}</h2>
       <form id="budget-form" autocomplete="off">
-        <label for="budget-input">Budżet na jeden prezent <span class="opt">(opcjonalnie)</span></label>
+        <label for="budget-input">${esc(t("budgetLabel"))} <span class="opt">${esc(t("optional"))}</span></label>
         <div class="add-row">
-          <input id="budget-input" type="text" maxlength="60" placeholder="np. do 100 zł" enterkeyhint="done"
+          <input id="budget-input" type="text" maxlength="60" placeholder="${esc(t("budgetPh"))}" enterkeyhint="done"
                  value="${esc(state.event.budget)}">
-          <button class="btn green" type="submit">Zapisz</button>
+          <button class="btn green" type="submit">${esc(t("save"))}</button>
         </div>
-        <p class="muted" style="margin:8px 0 0">Możesz go zmienić w każdej chwili – uczestnicy od razu zobaczą nową kwotę.</p>
+        <p class="help">${esc(t("budgetAnytime"))}</p>
       </form>
+      <div class="field" style="margin:18px 0 0">
+        <label for="gift-count">${esc(t("giftCountLabel"))}</label>
+        <select id="gift-count">${giftCountOptions(giftCountOf(state.event))}</select>
+        <p class="help" id="gift-count-hint"></p>
+      </div>
     </section>
 
     <section class="card">
-      <h2>🔑 Twój link organizatora</h2>
-      <p class="muted">Zachowaj go i nikomu nie wysyłaj – tylko tym linkiem wrócisz do tego panelu.</p>
+      <h2>${esc(t("adminLinkTitle"))}</h2>
+      <p class="muted">${esc(t("adminLinkText"))}</p>
       <div class="linkbox">
-        <input type="text" readonly value="${esc(adminLink(eventId, adminToken))}" aria-label="Link organizatora">
-        <button class="btn outline" type="button" id="copy-admin">Kopiuj</button>
+        <input type="text" readonly value="${esc(adminLink(eventId, adminToken))}" aria-label="${esc(t("adminLinkAria"))}">
+        <button class="btn outline" type="button" id="copy-admin">${esc(t("copy"))}</button>
       </div>
     </section>
 
     <section class="card" id="a-danger" hidden>
       <details class="more">
-        <summary>Coś poszło nie tak?</summary>
-        <p class="muted">Możesz unieważnić wyniki i wrócić do zbierania życzeń. Obecne wyniki losowania
-          i rezerwacje prezentów zostaną usunięte.</p>
-        <button class="btn danger-ghost block" type="button" id="reset-draw">Cofnij losowanie</button>
+        <summary>${esc(t("dangerSummary"))}</summary>
+        <p class="muted">${esc(t("dangerText"))}</p>
+        <button class="btn danger-ghost block" type="button" id="reset-draw">${esc(t("undoDraw"))}</button>
       </details>
     </section>`;
 
@@ -396,12 +440,17 @@ async function adminView(ctx, eventId, adminToken) {
   const $danger = document.getElementById("a-danger");
   const $budgetForm = document.getElementById("budget-form");
   const $budgetInput = document.getElementById("budget-input");
+  const $giftCount = document.getElementById("gift-count");
+  const $giftCountHint = document.getElementById("gift-count-hint");
   let syncedBudget = state.event.budget || "";
 
   function render() {
     const { event, members, busy } = state;
+    const k = giftCountOf(event);
+    const min = minMembers(k);
+    const collecting = event.status === "collecting";
 
-    // budżet: nagłówek zawsze aktualny, pole formularza tylko gdy organizator go właśnie nie edytuje
+    // ustawienia: nagłówek zawsze aktualny, pola formularza tylko gdy organizator ich właśnie nie edytuje
     updateBudget(event.budget);
     const budget = event.budget || "";
     if (budget !== syncedBudget) {
@@ -410,10 +459,13 @@ async function adminView(ctx, eventId, adminToken) {
       }
       syncedBudget = budget;
     }
+    if (document.activeElement !== $giftCount) $giftCount.value = String(k);
+    $giftCount.disabled = !collecting || busy;
+    $giftCountHint.textContent = collecting ? t("giftCountChangeHint") : t("giftCountLocked");
+
     const total = members.length;
-    const ready = members.filter(isReady).length;
-    const waiting = members.filter((m) => !isReady(m)).map((m) => m.name);
-    const collecting = event.status === "collecting";
+    const ready = members.filter((m) => isReady(m, k)).length;
+    const waiting = members.filter((m) => !isReady(m, k)).map((m) => m.name);
 
     $addForm.hidden = !collecting;
     $danger.hidden = event.status !== "drawn" || busy;
@@ -421,51 +473,44 @@ async function adminView(ctx, eventId, adminToken) {
     // --- karta statusu ---
     if (busy || event.status === "drawing") {
       $status.innerHTML = busy
-        ? `<h2>Renifery mieszają losy…</h2><p class="center" style="font-size:40px">🦌🎲</p>
-           <p class="muted center">Nie zamykaj tej strony.</p>`
-        : `<h2>Losowanie przerwane</h2>
+        ? `<h2>${esc(t("shufflingTitle"))}</h2><p class="center" style="font-size:40px">🦌🎲</p>
+           <p class="muted center">${esc(t("dontClose"))}</p>`
+        : `<h2>${esc(t("interruptedTitle"))}</h2>
            <div class="banner warn"><span class="banner-icon">⚠️</span>
-             <span>Poprzednie losowanie nie zostało dokończone (np. zerwało się połączenie).</span></div>
-           <button class="btn primary block" type="button" data-act="draw">🎲 Dokończ losowanie</button>
+             <span>${esc(t("interruptedText"))}</span></div>
+           <button class="btn primary block" type="button" data-act="draw">${esc(t("finishDraw"))}</button>
            <p></p>
-           <button class="btn ghost block" type="button" data-act="reset">Wróć do zbierania życzeń</button>`;
+           <button class="btn ghost block" type="button" data-act="reset">${esc(t("backToCollecting"))}</button>`;
     } else if (event.status === "drawn") {
       $status.innerHTML = `
-        <h2>🎉 Losowanie zakończone!</h2>
-        <p>Daj znać rodzinie – każdy pod <strong>swoim linkiem</strong> zobaczy, komu robi prezenty
-          i co te osoby chciałyby dostać.</p>
-        <p class="muted">Ty też zajrzyj pod swój link uczestnika. Tutaj wyniki są ukryte, żeby nie psuć niespodzianki. 🤫</p>`;
+        <h2>${esc(t("drawnTitle"))}</h2>
+        <p>${t("drawnTextHtml")}</p>
+        <p class="muted">${esc(t("drawnHidden"))}</p>`;
     } else {
       let hint = "";
-      if (total < MIN_MEMBERS) {
-        hint = `Dodaj co najmniej ${MIN_MEMBERS} osoby, żeby można było losować.`;
-      } else if (waiting.length) {
-        hint = `Czekamy jeszcze na: ${waiting.join(", ")}.`;
-      } else {
-        hint = "Wszyscy gotowi – można losować!";
-      }
-      const canDraw = total >= MIN_MEMBERS && waiting.length === 0;
+      if (total < min) hint = t("hintMin", min, k);
+      else if (waiting.length) hint = t("hintWaiting", waiting.join(", "));
+      else hint = t("hintReady");
+      const canDraw = total >= min && waiting.length === 0;
       $status.innerHTML = `
-        <h2>Przygotowania</h2>
-        <ol class="steps">
-          <li>Dodaj wszystkich uczestników – <strong>siebie też!</strong></li>
-          <li>Wyślij każdemu jego osobisty link.</li>
-          <li>Gdy wszyscy wpiszą życzenia, uruchom losowanie.</li>
-        </ol>
-        <p style="margin-top:14px"><strong>Życzenia wpisało ${ready} z ${total} osób</strong></p>
+        <h2>${esc(t("prepTitle"))}</h2>
+        <ol class="steps">${t("prepHtml")
+          .map((step) => `<li>${step}</li>`)
+          .join("")}</ol>
+        <p style="margin-top:14px"><strong>${esc(t("progress", ready, total))}</strong></p>
         <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${ready}">
           <span style="width:${total ? Math.round((ready / total) * 100) : 0}%"></span>
         </div>
         <button class="btn primary block" type="button" data-act="draw" ${canDraw ? "" : "disabled"}>
-          🎲 Rozpocznij losowanie</button>
+          ${esc(t("startDraw"))}</button>
         <p class="muted center" style="margin-top:10px" id="draw-hint">${esc(hint)}</p>`;
     }
 
     // --- lista uczestników ---
     if (!state.membersLoaded) {
-      $members.innerHTML = `<li class="empty">Ładowanie…</li>`;
+      $members.innerHTML = `<li class="empty">${esc(t("loading"))}</li>`;
     } else if (!total) {
-      $members.innerHTML = `<li class="empty">Nikogo tu jeszcze nie ma. Zacznij od dodania siebie! 👆</li>`;
+      $members.innerHTML = `<li class="empty">${esc(t("emptyMembers"))}</li>`;
     } else {
       $members.innerHTML = members
         .map(
@@ -474,21 +519,21 @@ async function adminView(ctx, eventId, adminToken) {
             <div class="member-main">
               <span class="member-name">${esc(m.name)}</span>
               ${
-                isReady(m)
-                  ? `<span class="chip ok">✅ Życzenia wpisane</span>`
-                  : `<span class="chip wait">⏳ Czeka</span>`
+                isReady(m, k)
+                  ? `<span class="chip ok">${esc(t("chipReady"))}</span>`
+                  : `<span class="chip wait">${esc(t("chipWaiting"))}</span>`
               }
               ${
                 collecting
                   ? `<button class="member-remove" type="button" data-act="remove"
-                       aria-label="Usuń: ${esc(m.name)}" title="Usuń">✕</button>`
+                       aria-label="${esc(t("removeAria", m.name))}" title="${esc(t("remove"))}">✕</button>`
                   : ""
               }
             </div>
             <div class="member-actions">
-              <button class="btn small green" type="button" data-act="share">📨 Wyślij link</button>
-              <button class="btn small outline" type="button" data-act="copy">Kopiuj</button>
-              <a class="btn small outline" href="${esc(memberLink(eventId, m.id))}" target="_blank" rel="noopener">Otwórz</a>
+              <button class="btn small green" type="button" data-act="share">${esc(t("sendLink"))}</button>
+              <button class="btn small outline" type="button" data-act="copy">${esc(t("copy"))}</button>
+              <a class="btn small outline" href="${esc(memberLink(eventId, m.id))}" target="_blank" rel="noopener">${esc(t("open"))}</a>
             </div>
           </li>`,
         )
@@ -499,14 +544,13 @@ async function adminView(ctx, eventId, adminToken) {
   function invitation(member) {
     const link = memberLink(eventId, member.id);
     return state.event.status === "drawn"
-      ? `${member.name}, losowanie „${state.event.name}” zakończone! 🎅 Sprawdź, komu robisz prezenty:\n${link}`
-      : `Cześć ${member.name}! 🎄 Zapraszam na rodzinne losowanie prezentów „${state.event.name}”. ` +
-          `Wpisz tutaj swoje 2 wymarzone prezenty:\n${link}`;
+      ? t("inviteDrawn", member.name, state.event.name, link)
+      : t("invite", member.name, state.event.name, giftCountOf(state.event), link);
   }
 
   async function addMember(name) {
     if (state.members.some((m) => m.name.toLowerCase() === name.toLowerCase())) {
-      toast("Taka osoba już jest na liście – dopisz np. nazwisko albo przydomek.", true);
+      toast(t("duplicate"), true);
       return;
     }
     await setDoc(doc(membersRef, randomId(16)), {
@@ -519,12 +563,13 @@ async function adminView(ctx, eventId, adminToken) {
   }
 
   async function runDraw() {
-    await updateDoc(eventRef, { status: "drawing" }); // blokuje edycję życzeń
-    const snap = await getDocsFromServer(membersRef);
+    await updateDoc(eventRef, { status: "drawing" }); // blokuje edycję życzeń i liczby prezentów
+    const [eventNow, snap] = await Promise.all([getDocFromServer(eventRef), getDocsFromServer(membersRef)]);
+    const k = giftCountOf(eventNow.data());
     const members = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    if (members.length < MIN_MEMBERS || !members.every(isReady)) {
+    if (members.length < minMembers(k) || !members.every((m) => isReady(m, k))) {
       await updateDoc(eventRef, { status: "collecting" });
-      toast("Nie wszyscy wpisali jeszcze życzenia.", true);
+      toast(t("notAllReady"), true);
       return;
     }
 
@@ -532,17 +577,18 @@ async function adminView(ctx, eventId, adminToken) {
     const leftovers = await getDocsFromServer(collection(eventRef, "giftlists"));
     await commitChunked(leftovers.docs.map((d) => (batch) => batch.delete(d.ref)));
 
-    const assignment = drawAssignments(members.length);
-    if (!isValidAssignment(assignment)) throw new Error("Nieprawidłowy wynik losowania");
+    const assignment = drawAssignments(members.length, k);
+    if (!isValidAssignment(assignment, k)) throw new Error("Invalid draw result");
     const listIds = members.map(() => randomId(20));
+    const noClaims = Object.fromEntries(range(k).map((i) => [i, null]));
 
     const operations = [];
     members.forEach((m, i) =>
       operations.push((batch) =>
         batch.set(doc(eventRef, "giftlists", listIds[i]), {
           name: m.name,
-          wishes: m.wishes,
-          claims: { 0: null, 1: null },
+          wishes: m.wishes.slice(0, k),
+          claims: noClaims,
         }),
       ),
     );
@@ -555,7 +601,7 @@ async function adminView(ctx, eventId, adminToken) {
 
     // Dopiero ta zmiana "publikuje" wyniki uczestnikom.
     await updateDoc(eventRef, { status: "drawn", drawnAt: serverTimestamp() });
-    toast("Losowanie zakończone! 🎉");
+    toast(t("drawDone"));
   }
 
   async function resetDraw() {
@@ -568,7 +614,7 @@ async function adminView(ctx, eventId, adminToken) {
       ...members.docs.map((d) => (batch) => batch.update(d.ref, { recipients: [] })),
       ...lists.docs.map((d) => (batch) => batch.delete(d.ref)),
     ]);
-    toast("Losowanie cofnięte – można znów edytować życzenia.");
+    toast(t("drawUndone"));
   }
 
   async function withBusy(fn) {
@@ -584,12 +630,6 @@ async function adminView(ctx, eventId, adminToken) {
       if (ctx.alive()) render();
     }
   }
-
-  const confirmReset = () =>
-    confirm(
-      "Na pewno cofnąć losowanie?\n\nObecne wyniki i rezerwacje prezentów zostaną usunięte, " +
-        "a po ponownym losowaniu każdy może dostać inne osoby.",
-    );
 
   $addForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -613,7 +653,7 @@ async function adminView(ctx, eventId, adminToken) {
       await updateDoc(eventRef, { budget });
       $budgetInput.value = budget;
       $budgetInput.blur();
-      toast(budget ? `Budżet zapisany: ${budget} 💰` : "Budżet usunięty.");
+      toast(budget ? t("budgetSaved", budget) : t("budgetRemoved"));
     } catch (err) {
       reportError(err);
     } finally {
@@ -621,25 +661,40 @@ async function adminView(ctx, eventId, adminToken) {
     }
   });
 
+  $giftCount.addEventListener("change", async () => {
+    const oldK = giftCountOf(state.event);
+    const newK = Number($giftCount.value);
+    if (newK === oldK) return;
+    const affected = state.members.filter((m) => wishCount(m) > 0 && wishCount(m) < newK).map((m) => m.name);
+    if (newK > oldK && affected.length && !confirm(t("confirmGiftCountUp", newK, affected.join(", ")))) {
+      $giftCount.value = String(oldK);
+      return;
+    }
+    $giftCount.disabled = true;
+    try {
+      await updateDoc(eventRef, { giftCount: newK });
+      toast(t("giftCountSaved", newK));
+    } catch (err) {
+      $giftCount.value = String(oldK);
+      reportError(err);
+    } finally {
+      $giftCount.blur();
+      render();
+    }
+  });
+
   $status.addEventListener("click", (ev) => {
     const act = ev.target.closest("[data-act]")?.dataset.act;
     if (act === "draw") {
-      if (
-        state.event.status === "collecting" &&
-        !confirm(
-          "Rozpocząć losowanie?\n\nPo losowaniu nie będzie już można zmieniać życzeń ani listy uczestników.",
-        )
-      ) {
-        return;
-      }
+      if (state.event.status === "collecting" && !confirm(t("confirmDraw"))) return;
       withBusy(runDraw);
-    } else if (act === "reset" && confirmReset()) {
+    } else if (act === "reset" && confirm(t("confirmReset"))) {
       withBusy(resetDraw);
     }
   });
 
   document.getElementById("reset-draw").addEventListener("click", () => {
-    if (confirmReset()) withBusy(resetDraw);
+    if (confirm(t("confirmReset"))) withBusy(resetDraw);
   });
 
   $members.addEventListener("click", async (ev) => {
@@ -653,9 +708,9 @@ async function adminView(ctx, eventId, adminToken) {
         await shareMessage(invitation(member));
       } else if (button.dataset.act === "copy") {
         await copyText(memberLink(eventId, member.id));
-        toast(`Skopiowano link: ${member.name} 📋`);
+        toast(t("linkCopied", member.name));
       } else if (button.dataset.act === "remove") {
-        if (confirm(`Usunąć osobę „${member.name}” z losowania? Jej link przestanie działać.`)) {
+        if (confirm(t("confirmRemove", member.name))) {
           await deleteDoc(doc(membersRef, member.id));
         }
       }
@@ -666,7 +721,7 @@ async function adminView(ctx, eventId, adminToken) {
 
   document.getElementById("copy-admin").addEventListener("click", async () => {
     await copyText(adminLink(eventId, adminToken));
-    toast("Skopiowano link organizatora 🔑");
+    toast(t("adminLinkCopied"));
   });
 
   const onError = (err) => ctx.alive() && reportError(err);
@@ -702,6 +757,12 @@ async function adminView(ctx, eventId, adminToken) {
 /* Widok uczestnika                                                   */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Niezapisane zmiany w liście do Mikołaja (memberToken → [{kind, title, note}]).
+ * Dzięki temu wpisany tekst przetrwa zmianę języka albo liczby prezentów.
+ */
+const wishDrafts = new Map();
+
 async function memberView(ctx, eventId, memberToken) {
   renderLoading();
   await ensureAuth();
@@ -713,6 +774,7 @@ async function memberView(ctx, eventId, memberToken) {
     member: null,
     lists: {}, // listId -> dane listy życzeń wylosowanej osoby
     phase: null, // co jest aktualnie narysowane
+    formSize: 0, // ile pól życzeń ma narysowany formularz
   };
   let listUnsubs = [];
   let subscribedLists = "";
@@ -745,11 +807,7 @@ async function memberView(ctx, eventId, memberToken) {
 
     if (state.member === false) {
       state.phase = "missing";
-      renderMessage({
-        icon: "🧐",
-        title: "Ten link nie działa",
-        text: "Nie znaleziono takiego uczestnika. Poproś organizatora o nowy link.",
-      });
+      renderMessage({ icon: "🧐", title: t("memberMissingTitle"), text: t("memberMissingText") });
       return;
     }
 
@@ -765,86 +823,106 @@ async function memberView(ctx, eventId, memberToken) {
 
   /* --- etap 1: list do Mikołaja --- */
 
+  /** Wartości pól: niezapisany szkic, a gdy go nie ma – zapisane życzenie. */
+  function formValues(k) {
+    const draft = wishDrafts.get(memberToken) || [];
+    const saved = state.member.wishes || [];
+    return range(k).map((i) => {
+      if (draft[i]) return draft[i];
+      const w = saved[i] || {};
+      return { kind: isSurprise(w) ? "surprise" : "gift", title: isSurprise(w) ? "" : w.title || "", note: w.note || "" };
+    });
+  }
+
+  function readForm() {
+    return range(state.formSize).map((i) => ({
+      kind: document.getElementById(`wish-kind-${i}-surprise`).checked ? "surprise" : "gift",
+      title: document.getElementById(`wish-title-${i}`).value,
+      note: document.getElementById(`wish-note-${i}`).value,
+    }));
+  }
+
+  function wishFieldset(i, value) {
+    const examples = t("examples");
+    return `
+      <fieldset class="wish" data-wish="${i}" data-kind="${value.kind}">
+        <legend>${esc(t("giftNo", i + 1))}</legend>
+        <div class="kind-switch" role="radiogroup" aria-label="${esc(t("kindAria", i + 1))}">
+          <input type="radio" id="wish-kind-${i}-gift" name="wish-kind-${i}" value="gift"
+                 ${value.kind === "gift" ? "checked" : ""}>
+          <label for="wish-kind-${i}-gift"><span class="kind-emoji" aria-hidden="true">🎁</span>${esc(t("kindGift"))}</label>
+          <input type="radio" id="wish-kind-${i}-surprise" name="wish-kind-${i}" value="surprise"
+                 ${value.kind === "surprise" ? "checked" : ""}>
+          <label for="wish-kind-${i}-surprise"><span class="kind-emoji" aria-hidden="true">✨</span>${esc(t("kindSurprise"))}</label>
+        </div>
+        <p class="surprise-info only-surprise">${esc(t("surpriseInfo"))}</p>
+        <div class="field only-gift">
+          <label for="wish-title-${i}">${esc(t("whatIsIt"))}</label>
+          <input id="wish-title-${i}" type="text" maxlength="120"
+                 placeholder="${esc(examples[i % examples.length])}" value="${esc(value.title)}">
+        </div>
+        <div class="field">
+          <label for="wish-note-${i}">
+            <span class="only-gift">${esc(t("detailsLabel"))}</span><span class="only-surprise">${esc(t("hintLabel"))}</span>
+            <span class="opt">${esc(t("optional"))}</span></label>
+          <textarea id="wish-note-${i}" maxlength="500" rows="2"
+                    data-placeholder-gift="${esc(t("detailsPh"))}"
+                    data-placeholder-surprise="${esc(t("hintPh"))}"
+                    placeholder="${esc(value.kind === "surprise" ? t("hintPh") : t("detailsPh"))}"
+                    >${esc(value.note)}</textarea>
+        </div>
+      </fieldset>`;
+  }
+
   function renderCollecting() {
     const { event, member } = state;
-    const saved = isReady(member);
+    const k = giftCountOf(event);
+    const count = wishCount(member);
 
-    if (state.phase !== "collecting") {
+    if (state.phase !== "collecting" || state.formSize !== k) {
+      // liczba prezentów się zmieniła w trakcie pisania → zachowujemy to, co już wpisane
+      if (state.phase === "collecting") wishDrafts.set(memberToken, readForm());
       state.phase = "collecting";
-      const wishes = saved ? member.wishes : [{}, {}];
-      const examples = ["np. Ciepłe kapcie w renifery", "np. Gra planszowa dla całej rodziny"];
-      const kind = (i) => (isSurprise(wishes[i]) ? "surprise" : "gift");
+      state.formSize = k;
+      const values = formValues(k);
       $app.innerHTML = `
         ${hero({
           icon: "💌",
           eyebrow: event.name,
-          title: `Cześć, ${member.name}!`,
-          text: "Napisz list do Mikołaja – wpisz 2 prezenty, o których marzysz, albo daj się zaskoczyć.",
+          title: t("hello", member.name),
+          text: t("writeLetter", k),
           budget: event.budget,
         })}
         <section class="card candy">
           <div id="m-banner"></div>
           <form id="wish-form" autocomplete="off">
-            ${[0, 1]
-              .map(
-                (i) => `
-              <fieldset class="wish" data-wish="${i}" data-kind="${kind(i)}">
-                <legend>🎁 Prezent nr ${i + 1}</legend>
-                <div class="kind-switch" role="radiogroup" aria-label="Rodzaj prezentu nr ${i + 1}">
-                  <input type="radio" id="wish-kind-${i}-gift" name="wish-kind-${i}" value="gift"
-                         ${kind(i) === "gift" ? "checked" : ""}>
-                  <label for="wish-kind-${i}-gift"><span class="kind-emoji" aria-hidden="true">🎁</span>Wiem, co chcę</label>
-                  <input type="radio" id="wish-kind-${i}-surprise" name="wish-kind-${i}" value="surprise"
-                         ${kind(i) === "surprise" ? "checked" : ""}>
-                  <label for="wish-kind-${i}-surprise"><span class="kind-emoji" aria-hidden="true">✨</span>Niespodzianka</label>
-                </div>
-                <p class="surprise-info only-surprise">Mikołaj sam wymyśli prezent. Możesz mu podpowiedzieć,
-                  co lubisz – ale nie musisz. 😉</p>
-                <div class="field only-gift">
-                  <label for="wish-title-${i}">Co to takiego?</label>
-                  <input id="wish-title-${i}" type="text" maxlength="120"
-                         placeholder="${examples[i]}" value="${esc(isSurprise(wishes[i]) ? "" : wishes[i].title)}">
-                </div>
-                <div class="field">
-                  <label for="wish-note-${i}">
-                    <span class="only-gift">Szczegóły lub link</span><span class="only-surprise">Podpowiedź dla Mikołaja</span>
-                    <span class="opt">(opcjonalnie)</span></label>
-                  <textarea id="wish-note-${i}" maxlength="500" rows="2"
-                            data-placeholder-gift="rozmiar, kolor, link do sklepu…"
-                            data-placeholder-surprise="np. lubię kryminały, dobrą kawę i ciepłe skarpety"
-                            placeholder="${kind(i) === "surprise" ? "np. lubię kryminały, dobrą kawę i ciepłe skarpety" : "rozmiar, kolor, link do sklepu…"}"
-                            >${esc(wishes[i].note)}</textarea>
-                </div>
-              </fieldset>`,
-              )
-              .join("")}
+            ${values.map((value, i) => wishFieldset(i, value)).join("")}
             <button class="btn primary block" type="submit" id="wish-submit"></button>
           </form>
         </section>
-        <p class="footnote">Gdy wszyscy wpiszą życzenia, organizator uruchomi losowanie.
-          Wróć wtedy pod ten sam link – zobaczysz tu, komu robisz prezenty. 🎅</p>`;
+        <p class="footnote">${esc(t("footnoteCollecting"))}</p>`;
 
       const form = document.getElementById("wish-form");
+      form.addEventListener("input", () => wishDrafts.set(memberToken, readForm()));
       form.addEventListener("change", (ev) => {
-        if (!ev.target.matches("input[type=radio]")) return;
-        const fieldset = ev.target.closest("fieldset");
-        fieldset.dataset.kind = ev.target.value;
-        const note = fieldset.querySelector("textarea");
-        note.placeholder = note.dataset[ev.target.value === "surprise" ? "placeholderSurprise" : "placeholderGift"];
+        if (ev.target.matches("input[type=radio]")) {
+          const fieldset = ev.target.closest("fieldset");
+          fieldset.dataset.kind = ev.target.value;
+          const note = fieldset.querySelector("textarea");
+          note.placeholder = note.dataset[ev.target.value === "surprise" ? "placeholderSurprise" : "placeholderGift"];
+        }
+        wishDrafts.set(memberToken, readForm());
       });
       form.addEventListener("submit", async (ev) => {
         ev.preventDefault();
-        const wishesToSave = [0, 1].map((i) => {
-          const surprise = document.getElementById(`wish-kind-${i}-surprise`).checked;
-          return {
-            title: surprise ? "" : document.getElementById(`wish-title-${i}`).value.trim(),
-            note: document.getElementById(`wish-note-${i}`).value.trim(),
-            surprise,
-          };
-        });
+        const wishesToSave = readForm().map((w) => ({
+          title: w.kind === "surprise" ? "" : w.title.trim(),
+          note: w.note.trim(),
+          surprise: w.kind === "surprise",
+        }));
         const missing = wishesToSave.findIndex((w) => !w.surprise && !w.title);
         if (missing !== -1) {
-          toast(`Wpisz prezent nr ${missing + 1} – albo wybierz niespodziankę ✨`, true);
+          toast(t("missingWish", missing + 1), true);
           document.getElementById(`wish-title-${missing}`).focus();
           return;
         }
@@ -852,15 +930,12 @@ async function memberView(ctx, eventId, memberToken) {
         button.disabled = true;
         try {
           await updateDoc(memberRef, { wishes: wishesToSave, updatedAt: serverTimestamp() });
-          toast("List wysłany do Mikołaja! 💌");
+          wishDrafts.delete(memberToken);
+          toast(t("letterSent"));
           document.activeElement?.blur();
           window.scrollTo({ top: 0, behavior: "smooth" });
         } catch (err) {
-          if (err.code === "permission-denied") {
-            reportError(err, "Losowanie właśnie się zaczęło – życzeń nie można już zmieniać.");
-          } else {
-            reportError(err);
-          }
+          reportError(err, err.code === "permission-denied" ? t("tooLate") : t("genericError"));
         } finally {
           button.disabled = false;
         }
@@ -868,11 +943,14 @@ async function memberView(ctx, eventId, memberToken) {
     }
 
     // Te fragmenty odświeżamy bez przerysowywania formularza (żeby nie zgubić wpisywanego tekstu).
-    document.getElementById("m-banner").innerHTML = saved
-      ? `<div class="banner"><span class="banner-icon">✅</span>
-           <span>List dotarł do Mikołaja! Możesz go poprawiać aż do losowania.</span></div>`
-      : "";
-    document.getElementById("wish-submit").textContent = saved ? "Zapisz zmiany" : "Wyślij list do Mikołaja 💌";
+    let banner = "";
+    if (isReady(member, k)) {
+      banner = `<div class="banner"><span class="banner-icon">✅</span><span>${esc(t("savedBanner"))}</span></div>`;
+    } else if (count > 0) {
+      banner = `<div class="banner warn"><span class="banner-icon">✏️</span><span>${esc(t("needMoreBanner", k))}</span></div>`;
+    }
+    document.getElementById("m-banner").innerHTML = banner;
+    document.getElementById("wish-submit").textContent = count > 0 ? t("saveChanges") : t("sendLetter");
   }
 
   /* --- etap 2: trwa losowanie --- */
@@ -881,27 +959,27 @@ async function memberView(ctx, eventId, memberToken) {
     if (state.phase === "drawing") return;
     state.phase = "drawing";
     $app.innerHTML = `
-      ${hero({ icon: "🦌", eyebrow: state.event.name, title: "Renifery mieszają losy…" })}
+      ${hero({ icon: "🦌", eyebrow: state.event.name, title: t("shufflingTitle") })}
       <section class="card candy center">
-        <p>Losowanie właśnie trwa. Ta strona odświeży się sama, gdy wyniki będą gotowe.</p>
+        <p>${esc(t("drawingText"))}</p>
       </section>`;
   }
 
   /* --- etap 3: wyniki --- */
 
   function ownWishesCard() {
-    const wishes = state.member.wishes || [];
+    const wishes = (state.member.wishes || []).slice(0, giftCountOf(state.event));
     return `
       <section class="card">
-        <details class="more">
-          <summary>Twój list do Mikołaja</summary>
+        <details class="more" id="m-own-details" ${state.ownOpen ? "open" : ""}>
+          <summary>${esc(t("yourLetter"))}</summary>
           <ol class="own-wishes">
             ${wishes
               .map(
                 (w) =>
-                  `<li><strong>${isSurprise(w) ? "✨ Niespodzianka" : esc(w.title)}</strong>${
+                  `<li><strong>${isSurprise(w) ? esc(t("surpriseTitle")) : esc(w.title)}</strong>${
                     w.note
-                      ? `<br><span class="muted">${isSurprise(w) ? "Podpowiedź: " : ""}${linkify(w.note)}</span>`
+                      ? `<br><span class="muted">${isSurprise(w) ? `${esc(t("hintPrefix"))} ` : ""}${linkify(w.note)}</span>`
                       : ""
                   }</li>`,
               )
@@ -911,19 +989,19 @@ async function memberView(ctx, eventId, memberToken) {
       </section>`;
   }
 
-  function recipientCard(listId, index, justRevealed) {
+  function recipientCard(listId, index, total, justRevealed) {
     const list = state.lists[listId];
     if (list === undefined) {
-      return `<section class="card candy center"><p class="muted">Ładowanie…</p></section>`;
+      return `<section class="card candy center"><p class="muted">${esc(t("loading"))}</p></section>`;
     }
     if (list === null) {
-      return `<section class="card candy center"><p class="muted">Nie udało się wczytać tej osoby. Odśwież stronę.</p></section>`;
+      return `<section class="card candy center"><p class="muted">${esc(t("loadPersonFailed"))}</p></section>`;
     }
     if (!store.get(revealedKey(listId), false)) {
       return `
         <button class="gift-cover" type="button" data-reveal="${esc(listId)}">
           <span class="gift-emoji" aria-hidden="true">🎁</span>
-          <span class="gift-text">Dotknij, aby odkryć ${index === 0 ? "pierwszą" : "drugą"} osobę</span>
+          <span class="gift-text">${esc(t("revealCard", index, total))}</span>
         </button>`;
     }
 
@@ -931,7 +1009,7 @@ async function memberView(ctx, eventId, memberToken) {
     const claims = list.claims || {};
     return `
       <section class="card candy recipient${justRevealed ? " reveal" : ""}">
-        <p class="recipient-label">Robisz prezent dla</p>
+        <p class="recipient-label">${esc(t("buyingFor"))}</p>
         <h2>${esc(list.name)}</h2>
         <ul class="wishlist">
           ${(list.wishes || [])
@@ -944,22 +1022,22 @@ async function memberView(ctx, eventId, memberToken) {
               <li class="wish-item${surprise ? " surprise" : ""}${mine ? " mine" : ""}${taken ? " taken" : ""}">
                 ${
                   surprise
-                    ? `<p class="wish-title">✨ Niespodzianka</p>
-                       <p class="wish-note">Zaskocz mnie! Wymyśl coś od siebie.</p>
-                       ${w.note ? `<p class="wish-note"><strong>Podpowiedź:</strong> ${linkify(w.note)}</p>` : ""}`
+                    ? `<p class="wish-title">${esc(t("surpriseTitle"))}</p>
+                       <p class="wish-note">${esc(t("surpriseAsk"))}</p>
+                       ${w.note ? `<p class="wish-note"><strong>${esc(t("hintPrefix"))}</strong> ${linkify(w.note)}</p>` : ""}`
                     : `<p class="wish-title">${esc(w.title)}</p>
                        ${w.note ? `<p class="wish-note">${linkify(w.note)}</p>` : ""}`
                 }
                 <div class="wish-actions">
                 ${
                   mine
-                    ? `<p class="wish-state">✅ ${surprise ? "Ty przygotowujesz tę niespodziankę" : "Ty kupujesz ten prezent"}</p>
+                    ? `<p class="wish-state">${esc(surprise ? t("mineSurprise") : t("mineGift"))}</p>
                        <button class="btn small outline" type="button" data-claim="${esc(listId)}" data-index="${i}">
-                         Jednak nie – zwolnij</button>`
+                         ${esc(t("release"))}</button>`
                     : taken
-                      ? `<p class="wish-state">🔒 Zarezerwowane przez drugiego Mikołaja</p>`
+                      ? `<p class="wish-state">${esc(t("takenState"))}</p>`
                       : `<button class="btn green block" type="button" data-claim="${esc(listId)}" data-index="${i}">
-                           ${surprise ? "✨ Przygotuję niespodziankę" : "🎁 Kupię ten prezent"}</button>`
+                           ${esc(surprise ? t("claimSurprise") : t("claimGift"))}</button>`
                 }
                 </div>
               </li>`;
@@ -974,6 +1052,7 @@ async function memberView(ctx, eventId, memberToken) {
   function renderDrawn() {
     const { event, member } = state;
     const recipients = member.recipients || [];
+    const k = recipients.length || giftCountOf(event);
 
     if (state.phase !== "drawn") {
       state.phase = "drawn";
@@ -981,13 +1060,12 @@ async function memberView(ctx, eventId, memberToken) {
         ${hero({
           icon: "🎅",
           eyebrow: event.name,
-          title: `Ho, ho, ho, ${member.name}!`,
-          text: "Losowanie zakończone. W tym roku jesteś Mikołajem dla dwóch osób:",
+          title: t("hoho", member.name),
+          text: t("drawnIntro", k),
           budget: event.budget,
         })}
         <div id="m-recipients"></div>
-        <p class="footnote">Każdy dostaje prezenty od dwóch Mikołajów. Zarezerwuj ten, który kupisz –
-          drugi Mikołaj zobaczy, że jest zajęty, i wybierze inny. Ciii… 🤫</p>
+        <p class="footnote">${esc(t("drawnFootnote", k))}</p>
         <div id="m-own"></div>`;
 
       document.getElementById("m-recipients").addEventListener("click", async (ev) => {
@@ -1004,31 +1082,38 @@ async function memberView(ctx, eventId, memberToken) {
           claimButton.disabled = true;
           try {
             const result = await toggleClaim(claimButton.dataset.claim, Number(claimButton.dataset.index));
-            if (result === "taken") toast("Ktoś był szybszy – ten prezent jest już zarezerwowany.", true);
-            else if (result === "claimed") toast("Zarezerwowano! 🎁");
-            else toast("Rezerwacja zwolniona.");
+            if (result === "taken") toast(t("takenToast"), true);
+            else if (result === "claimed") toast(t("claimedToast"));
+            else toast(t("releasedToast"));
           } catch (err) {
             reportError(err);
             claimButton.disabled = false;
           }
         }
       });
+      document.getElementById("m-own").addEventListener(
+        "toggle",
+        (ev) => {
+          state.ownOpen = ev.target.open;
+        },
+        true,
+      );
     }
 
     document.getElementById("m-recipients").innerHTML = recipients.length
-      ? recipients.map((id, i) => recipientCard(id, i, id === justRevealed)).join("")
-      : `<section class="card candy center"><p class="muted">Ładowanie wyników…</p></section>`;
+      ? recipients.map((id, i) => recipientCard(id, i, recipients.length, id === justRevealed)).join("")
+      : `<section class="card candy center"><p class="muted">${esc(t("loadingResults"))}</p></section>`;
     document.getElementById("m-own").innerHTML = ownWishesCard();
   }
 
-  /** Rezerwuje prezent (albo zwalnia własną rezerwację). Jedna rezerwacja na osobę. */
+  /** Rezerwuje prezent (albo zwalnia własną rezerwację). Jedna rezerwacja na Mikołaja na osobę. */
   function toggleClaim(listId, index) {
     const myPid = state.member.pid;
     return runTransaction(db, async (tx) => {
       const snap = await tx.get(listRef(listId));
-      const current = snap.data().claims || {};
-      const claims = { 0: current[0] ?? null, 1: current[1] ?? null };
-      const other = 1 - index;
+      const list = snap.data();
+      const current = list.claims || {};
+      const claims = Object.fromEntries(range((list.wishes || []).length).map((i) => [i, current[i] ?? null]));
       let result;
       if (claims[index] === myPid) {
         claims[index] = null;
@@ -1036,8 +1121,8 @@ async function memberView(ctx, eventId, memberToken) {
       } else if (claims[index]) {
         return "taken";
       } else {
+        for (const i of Object.keys(claims)) if (claims[i] === myPid) claims[i] = null;
         claims[index] = myPid;
-        if (claims[other] === myPid) claims[other] = null;
         result = "claimed";
       }
       tx.update(listRef(listId), { claims });
@@ -1051,13 +1136,7 @@ async function memberView(ctx, eventId, memberToken) {
       eventRef,
       (snap) => {
         if (!snap.exists()) {
-          if (ctx.alive()) {
-            renderMessage({
-              icon: "🧐",
-              title: "Nie ma takiego losowania",
-              text: "Sprawdź, czy link jest kompletny, albo poproś organizatora o nowy.",
-            });
-          }
+          if (ctx.alive()) renderMessage({ icon: "🧐", title: t("noEventTitle"), text: t("noEventMemberText") });
           return;
         }
         state.event = snap.data();
@@ -1100,5 +1179,6 @@ function letItSnow() {
   }
 }
 
+applyLanguage();
 letItSnow();
 route();

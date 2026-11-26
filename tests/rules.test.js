@@ -66,6 +66,9 @@ beforeEach(async () => {
   });
 });
 
+const setGiftCount = (giftCount) =>
+  env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), "events", EVENT), { giftCount }));
+
 const setStatus = (status) =>
   env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), "events", EVENT), { status }));
 
@@ -80,12 +83,18 @@ test("wydarzeń nie da się wylistować", async () => {
 });
 
 test("tworzenie wydarzenia: tylko poprawny kształt", async () => {
-  const valid = { name: "Święta", budget: "100 zł", status: "collecting", adminHash: sha256("x") };
+  const valid = { name: "Święta", budget: "100 zł", giftCount: 2, status: "collecting", adminHash: sha256("x") };
   await assertSucceeds(setDoc(doc(as("u1"), "events", "nowe"), valid));
   await assertFails(setDoc(doc(as("u1"), "events", "zle1"), { ...valid, status: "drawn" }));
   await assertFails(setDoc(doc(as("u1"), "events", "zle2"), { ...valid, name: "" }));
   await assertFails(setDoc(doc(as("u1"), "events", "zle3"), { ...valid, adminHash: "krotki" }));
   await assertFails(setDoc(doc(as("u1"), "events", "zle4"), { ...valid, extra: 1 }));
+  await assertFails(setDoc(doc(as("u1"), "events", "zle6"), { ...valid, giftCount: 0 }));
+  await assertFails(setDoc(doc(as("u1"), "events", "zle7"), { ...valid, giftCount: 6 }));
+  await assertFails(setDoc(doc(as("u1"), "events", "zle8"), { ...valid, giftCount: "3" }));
+  const { giftCount, ...withoutCount } = valid;
+  await assertFails(setDoc(doc(as("u1"), "events", "zle9"), withoutCount));
+  await assertSucceeds(setDoc(doc(as("u1"), "events", "piec"), { ...valid, giftCount: 5 }));
   await assertFails(setDoc(doc(anon(), "events", "zle5"), valid));
 });
 
@@ -161,6 +170,40 @@ test("budżet: organizator zmienia go w każdej chwili, nikt inny", async () => 
   await assertFails(updateDoc(doc(as("ktos"), "events", EVENT), { budget: "1 zł" }));
 });
 
+test("liczba życzeń musi się zgadzać z liczbą prezentów wydarzenia", async () => {
+  const ref = doc(as("telefon-ani"), "events", EVENT, "members", "m-ania");
+  const gift = (n) => ({ title: `Prezent ${n}`, note: "" });
+  // wydarzenie bez pola giftCount (starsze) → 2
+  await assertFails(updateDoc(ref, { wishes: [gift(1)] }));
+  await assertSucceeds(updateDoc(ref, { wishes: [gift(1), gift(2)] }));
+  await setGiftCount(3);
+  await assertFails(updateDoc(ref, { wishes: [gift(1), gift(2)] }));
+  await assertFails(updateDoc(ref, { wishes: [gift(1), gift(2), { title: "", note: "" }] }));
+  await assertSucceeds(updateDoc(ref, { wishes: [gift(1), gift(2), { title: "", note: "", surprise: true }] }));
+  await setGiftCount(5);
+  await assertSucceeds(updateDoc(ref, { wishes: [1, 2, 3, 4, 5].map(gift) }));
+  await assertFails(updateDoc(ref, { wishes: [1, 2, 3, 4, { bad: true }].map((x) => (typeof x === "number" ? gift(x) : x)) }));
+  await setGiftCount(1);
+  await assertSucceeds(updateDoc(ref, { wishes: [gift(1)] }));
+});
+
+test("liczbę prezentów zmienia tylko organizator i tylko przed losowaniem", async () => {
+  const adminRef = doc(as("admin"), "events", EVENT);
+  await assertSucceeds(updateDoc(adminRef, { giftCount: 3 }));
+  await assertSucceeds(updateDoc(adminRef, { giftCount: 1 }));
+  await assertFails(updateDoc(adminRef, { giftCount: 0 }));
+  await assertFails(updateDoc(adminRef, { giftCount: 6 }));
+  await assertFails(updateDoc(adminRef, { giftCount: 2.5 }));
+  await assertFails(updateDoc(doc(as("ktos"), "events", EVENT), { giftCount: 4 }));
+  await setStatus("drawn");
+  await assertFails(updateDoc(adminRef, { giftCount: 4 }));
+  await assertSucceeds(updateDoc(adminRef, { budget: "inny" })); // budżet nadal można zmieniać
+  await setStatus("drawing");
+  await assertFails(updateDoc(adminRef, { giftCount: 4 }));
+  // przejście drawing → collecting razem ze zmianą liczby: niedozwolone (zmiana tylko z etapu collecting)
+  await assertFails(updateDoc(adminRef, { status: "collecting", giftCount: 4 }));
+});
+
 test("po rozpoczęciu losowania życzeń nie można zmieniać", async () => {
   const ref = doc(as("telefon-ani"), "events", EVENT, "members", "m-ania");
   await setStatus("drawing");
@@ -186,9 +229,11 @@ test("listy życzeń: odczyt po ID, rezerwacja tylko pola claims", async () => {
   await assertFails(getDocs(lists(as("mikolaj"))));
   await assertSucceeds(updateDoc(ref, { claims: { 0: "p-ania", 1: null } }));
   await assertSucceeds(updateDoc(ref, { claims: { 0: null, 1: null } }));
+  await assertSucceeds(updateDoc(ref, { claims: { 0: null, 1: null, 2: null, 3: null, 4: "p-ania" } }));
+  await assertFails(updateDoc(ref, { claims: { 0: null, 5: "p-ania" } }));
   await assertFails(updateDoc(ref, { name: "Ktoś inny" }));
   await assertFails(updateDoc(ref, { wishes: [] }));
-  await assertFails(updateDoc(ref, { claims: { 0: "p-ania", 1: null, 2: "x" } }));
+  await assertFails(updateDoc(ref, { claims: { 0: "p-ania", 1: null, 7: "x" } }));
   await assertFails(updateDoc(ref, { claims: { 0: { zly: "typ" }, 1: null } }));
   await assertFails(updateDoc(ref, { claims: "wszystko moje" }));
   await assertFails(deleteDoc(ref));

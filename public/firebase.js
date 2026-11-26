@@ -16,6 +16,7 @@ export {
   doc,
   collection,
   getDoc,
+  getDocFromServer,
   getDocs,
   getDocsFromServer,
   setDoc,
