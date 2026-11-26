@@ -42,8 +42,11 @@ jobs:
   deploy:
     name: Deploy to Firebase
     needs: test
-    # Only for main (pushes and manual runs) – never for pull requests.
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # Only for main (pushes and manual runs) in the upstream repository – never for pull
+    # requests or forks (a fork has no deploy key; change the name below to deploy your own copy).
+    if: >-
+      github.repository == 'stanasiukcom/swiateczne-losowanie' &&
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # FIREBASE_SERVICE_ACCOUNT is stored as a secret of the "prod" GitHub environment.

@@ -1,4 +1,5 @@
-// Konfiguracja Firebase projektu produkcyjnego.
+// Konfiguracja Firebase projektu produkcyjnego (swiateczne-losowanie-app).
+// Własna kopia: wklej tu config swojego projektu – zob. README, "Run your own copy".
 // Firebase Console → ⚙ Project settings → Your apps → SDK setup and configuration → Config.
 // (Te wartości nie są tajne – dostępu do danych pilnują reguły w firestore.rules.)
 //

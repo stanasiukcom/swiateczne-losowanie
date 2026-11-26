@@ -3,12 +3,18 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Rodzinne świąteczne losowanie prezentów (Secret Santa) na Firebase",
+  "description": "Family Secret Santa / Christmas gift draw web app on the Firebase free tier (English & Polish)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/stanasiukcom/swiateczne-losowanie.git"
+  },
   "scripts": {
     "dev": "firebase emulators:start --project demo-swieta",
     "deploy": "firebase deploy --only hosting,firestore:rules",
-    "test": "node --test tests/draw.test.js && firebase emulators:exec --project demo-swieta --only auth,firestore \"node --test tests/rules.test.js\"",
-    "test:e2e": "firebase emulators:exec --project demo-swieta --only auth,firestore,hosting \"node --test tests/e2e.test.js\""
+    "test": "node --test tests/draw.test.js tests/i18n.test.js && firebase emulators:exec --project demo-swieta --only auth,firestore \"node --test tests/rules.test.js\"",
+    "test:e2e": "firebase emulators:exec --project demo-swieta --only auth,firestore,hosting \"node --test tests/e2e.test.js\"",
+    "images": "firebase emulators:exec --project demo-swieta --only auth,firestore,hosting \"SCREENSHOT_DIR=.screenshots node --test --test-name-pattern=English tests/e2e.test.js\" && node scripts/make-images.mjs .screenshots"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
