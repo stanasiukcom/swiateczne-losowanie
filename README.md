@@ -60,8 +60,9 @@ The workflow needs one repository secret, set up once:
    create a service account (e.g. `github-deploy`) with the roles **Firebase Hosting Admin**,
    **Firebase Rules Admin**, **Service Account User** and **API Keys Viewer**.
 2. Open the new account → **Keys → Add key → Create new key → JSON**. A `.json` file downloads.
-3. In the GitHub repo: **Settings → Secrets and variables → Actions → New repository secret**,
+3. In the GitHub repo: **Settings → Environments → `prod` → Environment secrets → Add secret**,
    name `FIREBASE_SERVICE_ACCOUNT`, value = the whole contents of that file. Then delete the file.
+   (A *secret*, not a variable – variables are stored unencrypted.)
 
 A deploy can also be started by hand from the repo's **Actions** tab ("Run workflow").
 

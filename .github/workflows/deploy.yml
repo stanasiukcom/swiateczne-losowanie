@@ -46,6 +46,10 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # FIREBASE_SERVICE_ACCOUNT is stored as a secret of the "prod" GitHub environment.
+    environment:
+      name: prod
+      url: https://swiateczne-losowanie-app.web.app
     # Never run two deploys at once; a newer push waits for the running one.
     concurrency:
       group: firebase-deploy
@@ -63,9 +67,15 @@ jobs:
       - name: Deploy hosting and Firestore rules
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          # only true/false – the value of a variable is never read here
+          STORED_AS_VARIABLE: ${{ vars.FIREBASE_SERVICE_ACCOUNT != '' }}
         run: |
           if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
-            echo "::error::Repository secret FIREBASE_SERVICE_ACCOUNT is not set. See README, section 'Automatic deploys'."
+            if [ "$STORED_AS_VARIABLE" = "true" ]; then
+              echo "::error::FIREBASE_SERVICE_ACCOUNT is saved as an environment VARIABLE, which is not encrypted and is visible to anyone with access to the repo. Delete it, create a new key, and save it as an environment SECRET in the 'prod' environment."
+            else
+              echo "::error::Secret FIREBASE_SERVICE_ACCOUNT is not set in the 'prod' environment. See README, section 'Automatic deploys'."
+            fi
             exit 1
           fi
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-sa.json"
