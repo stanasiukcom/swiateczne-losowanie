@@ -5,7 +5,7 @@ import { _messages } from "../public/i18n.js";
 
 const keysOf = (lang) => Object.keys(_messages[lang]).sort();
 
-test("oba języki mają te same klucze i tego samego typu", () => {
+test("both languages have the same keys of the same type", () => {
   assert.deepEqual(keysOf("en"), keysOf("pl"));
   for (const key of keysOf("pl")) {
     assert.equal(typeof _messages.en[key], typeof _messages.pl[key], key);
@@ -13,14 +13,14 @@ test("oba języki mają te same klucze i tego samego typu", () => {
   }
 });
 
-test("każdy klucz użyty w aplikacji istnieje", () => {
+test("every key used in the app exists", () => {
   const source = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
   const used = new Set([...source.matchAll(/\bt\("([A-Za-z]+)"/g)].map((m) => m[1]));
   assert.ok(used.size > 50);
-  for (const key of used) assert.ok(key in _messages.pl, `brak tłumaczenia: ${key}`);
+  for (const key of used) assert.ok(key in _messages.pl, `missing translation: ${key}`);
 });
 
-test("teksty zależne od liczby działają dla 1–5 prezentów", () => {
+test("count-dependent texts work for 1–5 gifts", () => {
   for (const lang of ["pl", "en"]) {
     const m = _messages[lang];
     for (let k = 1; k <= 5; k++) {

@@ -1,5 +1,5 @@
-// Test całego przepływu w prawdziwej przeglądarce (Playwright) na emulatorach Firebase.
-// Uruchomienie: npm run test:e2e   (wymaga: npm i -D playwright && npx playwright install chromium)
+// End-to-end tests in a real browser (Playwright) against the Firebase emulators.
+// Run: npm run test:e2e   (needs: npm i -D playwright && npx playwright install chromium)
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -17,7 +17,7 @@ const SDK_DIR = path.dirname(require.resolve("firebase/package.json"));
 let browser;
 const contexts = [];
 
-/** Każdy "telefon" to osobny kontekst = osobny anonimowy użytkownik Firebase. */
+/** Every "phone" is a separate browser context = a separate anonymous Firebase user. */
 async function openPhone(url, { locale = "pl-PL" } = {}) {
   const context = await browser.newContext({
     ...PHONE,
@@ -26,7 +26,7 @@ async function openPhone(url, { locale = "pl-PL" } = {}) {
     reducedMotion: SHOTS ? "no-preference" : "reduce",
   });
   contexts.push(context);
-  // SDK Firebase serwujemy z node_modules (te same pliki co na CDN) – test nie potrzebuje internetu.
+  // Serve the Firebase SDK from node_modules (same files as the CDN) – the test needs no internet.
   await context.route("https://www.gstatic.com/firebasejs/**", (route) => {
     const file = path.basename(new URL(route.request().url()).pathname);
     route.fulfill({ contentType: "text/javascript", body: readFileSync(path.join(SDK_DIR, file)) });
@@ -34,7 +34,7 @@ async function openPhone(url, { locale = "pl-PL" } = {}) {
   if (!SHOTS) await context.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
   const page = await context.newPage();
   page.on("dialog", (dialog) => dialog.accept());
-  page.on("pageerror", (err) => assert.fail(`Błąd na stronie: ${err.message}`));
+  page.on("pageerror", (err) => assert.fail(`Page error: ${err.message}`));
   await page.goto(url);
   return page;
 }
@@ -42,18 +42,18 @@ async function openPhone(url, { locale = "pl-PL" } = {}) {
 async function shot(page, name) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
-  // bez komunikatów (toastów) na zrzutach
+  // no toast messages in screenshots
   await page.waitForFunction(() => !document.getElementById("toast").classList.contains("show"), null, { timeout: 8000 });
   await page.waitForTimeout(600);
   await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true });
 }
 
-/** Zrzut w proporcjach ekranu telefonu (390×844), przewinięty do wskazanego elementu – do grafiki promocyjnej. */
+/** A phone-sized screenshot (390×844), scrolled to the given element – for the promo image. */
 async function phoneShot(page, name, target) {
   if (!SHOTS) return;
   const size = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
-  // najpierw czekamy, aż zniknie komunikat i skończy się płynne przewijanie strony
+  // first wait for the toast to disappear and the page's smooth scrolling to finish
   await page.waitForFunction(() => !document.getElementById("toast").classList.contains("show"), null, { timeout: 8000 });
   await page.waitForTimeout(500);
   await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), target
@@ -75,10 +75,10 @@ after(async () => {
   await browser?.close();
 });
 
-test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje → cofnięcie", async () => {
+test("Polish full flow: organiser → wishes → draw → reservations → undo", async () => {
   const NAMES = ["Ania", "Bartek", "Celina", "Dziadek Józek"];
 
-  /* --- organizator tworzy losowanie --- */
+  /* --- the organiser creates a draw --- */
   const admin = await openPhone(BASE);
   await admin.getByRole("heading", { name: "Świąteczne Losowanie" }).waitFor();
   await shot(admin, "01-start");
@@ -97,7 +97,7 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
     await admin.getByRole("button", { name: "Dodaj", exact: true }).click();
     await admin.locator(".member-name", { hasText: name }).waitFor();
   }
-  // duplikat jest odrzucany
+  // a duplicate is rejected
   await admin.getByLabel("Dodaj osobę").fill("ania");
   await admin.getByRole("button", { name: "Dodaj", exact: true }).click();
   await admin.getByText(/już jest na liście/).waitFor();
@@ -112,7 +112,7 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
     assert.match(links[name], /#e=\w{12}&m=\w{16}$/);
   }
 
-  /* --- uczestnicy wpisują życzenia --- */
+  /* --- participants write their wishes --- */
   const phones = {};
   for (const name of NAMES) {
     const page = (phones[name] = await openPhone(links[name]));
@@ -122,7 +122,7 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
     await page.locator("#wish-title-0").fill(`Prezent A (${name})`);
     await page.locator("#wish-note-0").fill("Rozmiar M, np. https://example.com/sklep?id=1");
     if (name === "Bartek") {
-      // prezent nr 2 jako niespodzianka – bez tytułu, z podpowiedzią
+      // gift #2 as a surprise – no title, with a hint
       await page.getByText("Wiem, co chcę").nth(1).waitFor();
       await page.locator("label[for=wish-kind-1-surprise]").click();
       assert.equal(await page.locator("#wish-title-1").isVisible(), false);
@@ -130,7 +130,7 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
       await page.locator("#wish-note-1").fill("Lubię kryminały i dobrą kawę");
       await shot(page, "04b-zyczenia-niespodzianka");
     } else {
-      // brak tytułu przy konkretnym prezencie jest odrzucany
+      // a specific gift without a title is rejected
       await page.getByRole("button", { name: /Wyślij list/ }).click();
       await page.getByText("Wpisz prezent nr 2").waitFor();
       await page.locator("#wish-title-1").fill(`Prezent B (${name})`);
@@ -140,7 +140,7 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
     await page.getByRole("button", { name: "Zapisz zmiany" }).waitFor();
     if (name === "Ania") {
       await shot(page, "04-zyczenia-zapisane");
-      await admin.getByText("Życzenia wpisało 1 z 4 osób").waitFor(); // na żywo
+      await admin.getByText("Życzenia wpisało 1 z 4 osób").waitFor(); // live
       await admin.getByText(/Czekamy jeszcze na: Bartek, Celina, Dziadek Józek/).waitFor();
       await shot(admin, "02-panel-organizatora");
     }
@@ -151,7 +151,7 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
   assert.equal(await phones.Bartek.locator("#wish-kind-1-surprise").isChecked(), true);
   assert.equal(await phones.Bartek.locator("#wish-note-1").inputValue(), "Lubię kryminały i dobrą kawę");
 
-  // organizator zmienia budżet – uczestnicy widzą to na żywo, a wpisywany tekst nie znika
+  // the organiser changes the budget – participants see it live and typed text isn't lost
   await phones.Ania.locator("#wish-title-1").fill("w trakcie pisania");
   await admin.getByLabel("Budżet na jeden prezent").fill("do 150 zł");
   await admin.getByRole("button", { name: "Zapisz", exact: true }).click();
@@ -161,7 +161,7 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
   assert.equal(await phones.Ania.locator("#wish-title-1").inputValue(), "w trakcie pisania");
   await phones.Ania.locator("#wish-title-1").fill(`Prezent B (Ania)`);
 
-  // życzenia można poprawić przed losowaniem, a dane przetrwają odświeżenie
+  // wishes can be edited before the draw, and the data survives a reload
   await phones.Ania.locator("#wish-title-1").fill("Prezent B+ (Ania)");
   await phones.Ania.getByRole("button", { name: "Zapisz zmiany" }).click();
   await phones.Ania.getByText(/List wysłany/).waitFor();
@@ -169,7 +169,7 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
   await phones.Ania.locator("#wish-title-1").waitFor();
   assert.equal(await phones.Ania.locator("#wish-title-1").inputValue(), "Prezent B+ (Ania)");
 
-  /* --- losowanie --- */
+  /* --- draw --- */
   await admin.getByText("Życzenia wpisało 4 z 4 osób").waitFor();
   await admin.getByText("Wszyscy gotowi").waitFor();
   await shot(admin, "05-panel-gotowy");
@@ -179,7 +179,7 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
   assert.equal(await admin.getByLabel("Dodaj osobę").isVisible(), false);
   assert.equal(await admin.locator("[data-act=remove]").count(), 0);
 
-  /* --- każdy odkrywa swoje 2 osoby (strony odświeżają się same) --- */
+  /* --- everyone reveals their 2 people (pages update by themselves) --- */
   const givesTo = {};
   for (const name of NAMES) {
     const page = phones[name];
@@ -192,19 +192,19 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
     await page.locator(".recipient").nth(1).waitFor();
     givesTo[name] = await page.locator(".recipient h2").allTextContents();
     assert.equal(givesTo[name].length, 2);
-    assert.ok(!givesTo[name].includes(name), `${name} wylosował(a) siebie`);
+    assert.ok(!givesTo[name].includes(name), `${name} drew themselves`);
     assert.notEqual(givesTo[name][0], givesTo[name][1]);
-    // lista życzeń wylosowanej osoby + klikalny link
+    // the drawn person's wish list + a clickable link
     const first = page.locator(".recipient").first();
     await first.getByText(`Prezent A (${givesTo[name][0]})`).waitFor();
     assert.equal(await first.locator(".wish-note a").first().getAttribute("href"), "https://example.com/sklep?id=1");
   }
   for (const name of NAMES) {
     const santas = NAMES.filter((n) => givesTo[n].includes(name));
-    assert.equal(santas.length, 2, `${name} powinien mieć 2 Mikołajów, ma: ${santas}`);
+    assert.equal(santas.length, 2, `${name} should have 2 Santas, has: ${santas}`);
   }
 
-  // Mikołaj Bartka widzi niespodziankę z podpowiedzią
+  // Bartek's Santa sees the surprise with its hint
   const bartekSanta = NAMES.find((n) => givesTo[n].includes("Bartek"));
   const bartekCard = phones[bartekSanta].locator(".recipient", { has: phones[bartekSanta].getByRole("heading", { name: "Bartek" }) });
   await bartekCard.locator(".wish-item.surprise").getByText("✨ Niespodzianka").waitFor();
@@ -212,15 +212,15 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
   await bartekCard.getByRole("button", { name: /Przygotuję niespodziankę/ }).waitFor();
   await bartekCard.scrollIntoViewIfNeeded();
   await shot(phones[bartekSanta], "08b-niespodzianka-u-mikolaja");
-  // a Bartek widzi swój list z niespodzianką
+  // and Bartek sees his own letter with the surprise
   await phones.Bartek.getByText("Twój list do Mikołaja").click();
   await phones.Bartek.locator(".own-wishes").getByText("✨ Niespodzianka").waitFor();
-  // budżet można zmienić także po losowaniu
+  // the budget can also be changed after the draw
   await admin.getByLabel("Budżet na jeden prezent").fill("do 120 zł");
   await admin.getByLabel("Budżet na jeden prezent").press("Enter");
   await phones[bartekSanta].locator("[data-budget-value]", { hasText: "do 120 zł" }).waitFor();
 
-  /* --- rezerwacje: dwóch Mikołajów tej samej osoby --- */
+  /* --- reservations: two Santas of the same person --- */
   const lucky = givesTo.Ania[0];
   const [santa1, santa2] = NAMES.filter((n) => givesTo[n].includes(lucky));
   const CLAIM = /Kupię ten prezent|Przygotuję niespodziankę/;
@@ -229,7 +229,7 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
 
   await cardOf(santa1).getByRole("button", { name: CLAIM }).first().click();
   await cardOf(santa1).getByText(MINE).waitFor();
-  // drugi Mikołaj widzi blokadę na żywo i może wziąć tylko drugi prezent
+  // the other Santa sees the lock live and can only take the other gift
   await cardOf(santa2).getByText("Zarezerwowane przez innego Mikołaja").waitFor();
   assert.equal(await cardOf(santa2).getByRole("button", { name: CLAIM }).count(), 1);
   await shot(phones[santa2], "08-wyniki-rezerwacje");
@@ -238,26 +238,26 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
   await cardOf(santa1).getByText("Zarezerwowane przez innego Mikołaja").waitFor();
   assert.equal(await cardOf(santa1).getByRole("button", { name: CLAIM }).count(), 0);
 
-  // zwolnienie rezerwacji odblokowuje prezent u drugiej osoby
+  // releasing a reservation unlocks the gift for the other Santa
   await cardOf(santa1).getByRole("button", { name: /zwolnij/ }).click();
   await cardOf(santa2).getByRole("button", { name: CLAIM }).waitFor();
-  // zamiana: santa2 bierze zwolniony prezent, jego poprzednia rezerwacja znika (1 prezent na Mikołaja)
+  // swap: santa2 takes the released gift and their previous reservation goes (1 gift per Santa)
   await cardOf(santa2).getByRole("button", { name: CLAIM }).click();
   await cardOf(santa1).getByRole("button", { name: CLAIM }).waitFor();
   assert.equal(await cardOf(santa2).getByText(MINE).count(), 1);
 
-  // obdarowywana osoba nie widzi nigdzie rezerwacji własnych prezentów
+  // the recipient never sees reservations of their own gifts
   const luckyText = await phones[lucky].locator("#app").innerText();
   assert.ok(!luckyText.includes(`Prezent A (${lucky})`) || !/Zarezerwowane|Ty kupujesz/.test(luckyText));
   await phones[lucky].getByText("Twój list do Mikołaja").click();
   await phones[lucky].locator(".own-wishes").getByText(`Prezent A (${lucky})`).waitFor();
 
-  // odkryte karty i rezerwacje przetrwają odświeżenie strony
+  // revealed cards and reservations survive a reload
   await phones[santa2].reload();
   await cardOf(santa2).getByText(MINE).waitFor();
   assert.equal(await phones[santa2].locator(".gift-cover").count(), 0);
 
-  /* --- złe linki --- */
+  /* --- bad links --- */
   const eventId = new URLSearchParams(new URL(adminUrl).hash.slice(1)).get("e");
   const stranger = await openPhone(`${BASE}#e=${eventId}&a=zgadywanyTokenOrganizatora`);
   await stranger.getByRole("heading", { name: "Nieprawidłowy link organizatora" }).waitFor();
@@ -266,7 +266,7 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
   await stranger.goto(`${BASE}#e=niematakiego&m=nikt`);
   await stranger.getByRole("heading", { name: "Nie ma takiego losowania" }).waitFor();
 
-  /* --- organizator wraca swoim linkiem na innym urządzeniu i cofa losowanie --- */
+  /* --- the organiser comes back on another device and undoes the draw --- */
   const admin2 = await openPhone(adminUrl);
   await admin2.getByRole("heading", { name: /Losowanie zakończone/ }).waitFor();
   await admin2.getByText("Coś poszło nie tak?").click();
@@ -276,14 +276,14 @@ test("pełny przepływ: organizator → życzenia → losowanie → rezerwacje �
   await phones.Ania.getByRole("heading", { name: "Cześć, Ania!" }).waitFor();
   assert.equal(await phones.Ania.locator("#wish-title-1").inputValue(), "Prezent B+ (Ania)");
 
-  // ponowne losowanie działa i daje świeże, zakryte karty
+  // drawing again works and gives fresh, covered cards
   await admin2.getByRole("button", { name: /Rozpocznij losowanie/ }).click();
   await admin2.getByRole("heading", { name: /Losowanie zakończone/ }).waitFor();
   await phones.Ania.locator(".gift-cover").nth(1).waitFor();
   assert.equal(await phones.Ania.locator(".recipient").count(), 0);
 });
 
-test("duża rodzina: 14 osób losuje bez błędów", async () => {
+test("Polish large family: 14 people draw without errors", async () => {
   const admin = await openPhone(BASE);
   await admin.getByLabel("Nazwa wydarzenia").fill("Zjazd rodzinny");
   await admin.getByRole("button", { name: /Utwórz losowanie/ }).click();

@@ -1,11 +1,11 @@
 rules_version = '2';
 
-// Model bezpieczeństwa (bez Cloud Functions, darmowy plan Spark):
-//  - każdy odwiedzający loguje się anonimowo (Firebase Anonymous Auth),
-//  - identyfikatory dokumentów są losowymi, tajnymi tokenami z linków;
-//    dokument można pobrać tylko znając jego ID (get), nie da się ich wylistować,
-//  - organizator potwierdza swoje uprawnienia tokenem z linku organizatora:
-//    w dokumencie wydarzenia leży tylko SHA-256 tego tokenu.
+// Security model (no Cloud Functions, free Spark plan):
+//  - every visitor signs in anonymously (Firebase Anonymous Auth),
+//  - document IDs are random, secret tokens taken from the links;
+//    a document can only be fetched by its ID (get) and collections can't be listed,
+//  - the organiser proves their rights with the token from the organiser link:
+//    the event document only stores the SHA-256 of that token.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -22,8 +22,8 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/events/$(eventId)/admins/$(request.auth.uid));
     }
 
-    // Życzenie: konkretny prezent (tytuł wymagany) albo niespodzianka (surprise == true,
-    // tytuł pusty, opcjonalna podpowiedź w polu note).
+    // A wish: a specific gift (title required) or a surprise (surprise == true,
+    // empty title, optional hint in the note field).
     function validWish(w) {
       return w is map
         && w.keys().hasOnly(['title', 'note', 'surprise'])
@@ -33,7 +33,7 @@ service cloud.firestore {
         && (w.get('surprise', false) == true || w.title.size() > 0);
     }
 
-    // Liczba prezentów na osobę (starsze wydarzenia bez tego pola mają 2).
+    // Gifts per person (older events without the field have 2).
     function giftCountOf(data) {
       return data.get('giftCount', 2);
     }
@@ -42,7 +42,7 @@ service cloud.firestore {
       return n is int && n >= 1 && n <= 5;
     }
 
-    // Dokładnie n poprawnych życzeń (reguły nie mają pętli – sprawdzamy do 5 pozycji).
+    // Exactly n valid wishes (rules have no loops – check up to 5 entries).
     function validWishes(ws, n) {
       return ws is list && ws.size() == n
         && validWish(ws[0])
@@ -69,8 +69,8 @@ service cloud.firestore {
         && request.resource.data.status == 'collecting'
         && request.resource.data.adminHash is string && request.resource.data.adminHash.size() == 64;
 
-      // Organizator zmienia etap losowania, budżet (w każdej chwili) i liczbę prezentów
-      // (tylko przed losowaniem); nazwy i skrótu tokenu nie.
+      // The organiser changes the draw stage, the budget (at any time) and the gift count
+      // (only before the draw); never the name or the token hash.
       allow update: if isAdmin(eventId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'budget', 'giftCount', 'drawnAt'])
         && request.resource.data.status in ['collecting', 'drawing', 'drawn']
@@ -80,7 +80,7 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // Sesja organizatora: uid anonimowego użytkownika, który okazał poprawny token.
+      // Organiser session: the uid of an anonymous user who presented the correct token.
       match /admins/{uid} {
         allow get: if signedIn() && request.auth.uid == uid;
         allow list, delete: if false;
@@ -92,14 +92,14 @@ service cloud.firestore {
           && hashing.sha256(request.resource.data.token).toHexString().lower() == eventData(eventId).adminHash;
       }
 
-      // Uczestnik: ID dokumentu = tajny token z osobistego linku.
+      // Participant: document ID = the secret token from their personal link.
       match /members/{memberToken} {
         allow get: if signedIn();
         allow list, create, delete: if isAdmin(eventId);
 
         allow update: if isAdmin(eventId)
           || (
-            // uczestnik może zmieniać wyłącznie swoje życzenia i tylko przed losowaniem
+            // a participant may change only their own wishes, and only before the draw
             signedIn()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['wishes', 'updatedAt'])
             && validWishes(request.resource.data.wishes, giftCountOf(eventData(eventId)))
@@ -107,8 +107,8 @@ service cloud.firestore {
           );
       }
 
-      // Lista życzeń wylosowanej osoby: ID znają tylko jej dwaj "Mikołajowie"
-      // (sama osoba go nie zna, więc nie podejrzy rezerwacji).
+      // Wish list of a drawn person: only their Santas know the ID
+      // (the person doesn't, so they can't peek at the reservations).
       match /giftlists/{listId} {
         allow get: if signedIn();
         allow list, create, delete: if isAdmin(eventId);

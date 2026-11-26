@@ -125,7 +125,7 @@ body {
   overflow: hidden;
 }
 
-/* cukierkowa lamówka */
+/* candy-cane trim */
 .card.candy { padding-top: 28px; }
 .card.candy::before {
   content: "";
@@ -172,7 +172,7 @@ label, .label {
 input[type="text"], textarea, select {
   width: 100%;
   font: inherit;
-  font-size: 17px; /* >=16px: iOS nie przybliża widoku */
+  font-size: 17px; /* >=16px: iOS doesn't zoom in on focus */
   color: var(--ink);
   background: #fff;
   border: 2px solid var(--line);
@@ -198,7 +198,7 @@ select:disabled { cursor: not-allowed; opacity: 0.6; background-color: var(--cre
 
 .help { margin: 6px 0 0; color: var(--ink-soft); font-size: 14px; }
 
-/* przełącznik języka */
+/* language switch */
 .lang-switch {
   position: absolute;
   top: max(12px, env(safe-area-inset-top));
@@ -260,7 +260,7 @@ fieldset.wish legend {
 
 fieldset.wish .field:last-child { margin-bottom: 0; }
 
-/* wybór: konkretny prezent / niespodzianka */
+/* choice: specific gift / surprise */
 .kind-switch {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -496,7 +496,7 @@ details.more summary {
   list-style-position: inside;
 }
 
-/* ---------- Member: wylosowane osoby ---------- */
+/* ---------- Member: drawn people ---------- */
 
 .recipient .recipient-label {
   font-size: 13px;
@@ -540,7 +540,7 @@ details.more summary {
 .own-wishes { margin: 0; padding-left: 20px; }
 .own-wishes li { margin-bottom: 6px; overflow-wrap: anywhere; }
 
-/* zakryta karta – "rozpakuj prezent" */
+/* covered card – "unwrap the gift" */
 .gift-cover {
   width: 100%;
   border: 0;
@@ -612,7 +612,7 @@ details.more summary {
 
 .noscript { position: relative; z-index: 2; color: #fff; text-align: center; padding: 16px; }
 
-/* ---------- Śnieg ---------- */
+/* ---------- Snow ---------- */
 
 .snow { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
 .snow span {

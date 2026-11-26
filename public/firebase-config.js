@@ -1,10 +1,10 @@
-// Konfiguracja Firebase projektu produkcyjnego (swiateczne-losowanie-app).
-// Własna kopia: wklej tu config swojego projektu – zob. README, "Run your own copy".
+// Firebase config of the production project (swiateczne-losowanie-app).
+// For your own copy, paste your project's config here – see "Run your own copy" in the README.
 // Firebase Console → ⚙ Project settings → Your apps → SDK setup and configuration → Config.
-// (Te wartości nie są tajne – dostępu do danych pilnują reguły w firestore.rules.)
+// (These values are not secret – access to the data is guarded by firestore.rules.)
 //
-// Na localhost aplikacja zawsze łączy się z lokalnymi emulatorami (npm run dev),
-// więc testy i zabawa lokalnie nigdy nie dotykają prawdziwych danych.
+// On localhost the app always connects to the local emulators (npm run dev),
+// so tests and local experiments never touch real data.
 export const firebaseConfig = {
   apiKey: "AIzaSyCpt9p1pNZOwLCxrX6JJELxA7WsBr3GnNI",
   authDomain: "swiateczne-losowanie-app.firebaseapp.com",

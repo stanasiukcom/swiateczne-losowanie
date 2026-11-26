@@ -1,10 +1,10 @@
-// Tłumaczenia (polski i angielski) + wybór języka.
-// Teksty z parametrami są funkcjami; t("klucz", ...argumenty) zwraca gotowy tekst.
+// Translations (Polish and English) and language selection.
+// Texts with parameters are functions; t("key", ...args) returns the final text.
 
 const STORAGE_KEY = "swieta:lang";
 export const LANGS = ["pl", "en"];
 
-/** Polska odmiana liczebnikowa: 1 prezent, 2–4 prezenty, 5+ prezentów (ale 12–14 prezentów). */
+/** Polish plural forms: 1 prezent, 2–4 prezenty, 5+ prezentów (but 12–14 prezentów). */
 function plPlural(n, one, few, many) {
   if (n === 1) return one;
   const d = n % 10;
@@ -34,7 +34,7 @@ const pl = {
   loadErrorText: "Nie udało się wczytać danych. Sprawdź połączenie z internetem i odśwież stronę.",
   optional: "(opcjonalnie)",
 
-  // strona główna
+  // home page
   homeIntro:
     "Rodzinna wymiana prezentów: każdy wpisuje swoje życzenia i losuje osoby, dla których zostaje Mikołajem.",
   createTitle: "Zorganizuj losowanie",
@@ -57,7 +57,7 @@ const pl = {
   ],
   invitedNote: "Masz zaproszenie? Otwórz link otrzymany od organizatora.",
 
-  // panel organizatora
+  // organiser panel
   noEventTitle: "Nie ma takiego losowania",
   noEventText: "Sprawdź, czy link jest kompletny.",
   noEventMemberText: "Sprawdź, czy link jest kompletny, albo poproś organizatora o nowy.",
@@ -134,7 +134,7 @@ const pl = {
   confirmRemove: (name) => `Usunąć osobę „${name}” z losowania? Jej link przestanie działać.`,
   adminLinkCopied: "Skopiowano link organizatora 🔑",
 
-  // uczestnik
+  // participant
   memberMissingTitle: "Ten link nie działa",
   memberMissingText: "Nie znaleziono takiego uczestnika. Poproś organizatora o nowy link.",
   hello: (name) => `Cześć, ${name}!`,
@@ -371,10 +371,10 @@ function detectLang() {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (LANGS.includes(saved)) return saved;
   } catch {
-    /* brak dostępu do pamięci */
+    /* storage not available */
   }
   const browser = (navigator.languages || [navigator.language || ""]).map((l) => String(l).toLowerCase());
-  // polska rodzina: polski domyślnie, angielski tylko gdy przeglądarka nie mówi po polsku
+  // Polish by default; English only when the browser doesn't list Polish
   return browser.some((l) => l.startsWith("pl")) || !browser[0] ? "pl" : "en";
 }
 
@@ -388,7 +388,7 @@ export function setLang(lang) {
   try {
     localStorage.setItem(STORAGE_KEY, lang);
   } catch {
-    /* tryb prywatny */
+    /* private mode */
   }
 }
 
@@ -398,5 +398,5 @@ export function t(key, ...args) {
   return typeof value === "function" ? value(...args) : value;
 }
 
-/** Do testów: wszystkie klucze muszą istnieć w obu językach. */
+/** For tests: every key must exist in both languages. */
 export const _messages = MESSAGES;

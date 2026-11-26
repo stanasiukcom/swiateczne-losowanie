@@ -29,7 +29,7 @@ import { t, getLang, setLang, LANGS } from "./i18n.js";
 const $app = document.getElementById("app");
 
 /* ------------------------------------------------------------------ */
-/* Narzędzia                                                          */
+/* Helpers                                                            */
 /* ------------------------------------------------------------------ */
 
 const esc = (value) =>
@@ -38,7 +38,7 @@ const esc = (value) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
 
-/** Escapuje tekst i zamienia adresy http(s) na klikalne linki. */
+/** Escapes text and turns http(s) URLs into clickable links. */
 function linkify(text) {
   return String(text ?? "")
     .split(/(https?:\/\/[^\s<>"']+)/g)
@@ -85,7 +85,7 @@ async function copyText(text) {
   }
 }
 
-/** Systemowe "Udostępnij" (telefon), a gdy go nie ma – kopiowanie do schowka. */
+/** The system share sheet (phones), falling back to copying to the clipboard. */
 async function shareMessage(message) {
   if (navigator.share) {
     try {
@@ -103,7 +103,7 @@ const baseUrl = () => `${location.origin}${location.pathname}`;
 const adminLink = (eventId, adminToken) => `${baseUrl()}#e=${eventId}&a=${adminToken}`;
 const memberLink = (eventId, memberToken) => `${baseUrl()}#e=${eventId}&m=${memberToken}`;
 
-/** Liczba prezentów na osobę w wydarzeniu (starsze wydarzenia nie mają tego pola → 2). */
+/** Gifts per person for an event (older events don't have the field → 2). */
 function giftCountOf(event) {
   const k = Number(event?.giftCount ?? DEFAULT_GIFTS);
   return Number.isInteger(k) && k >= MIN_GIFTS && k <= MAX_GIFTS ? k : DEFAULT_GIFTS;
@@ -113,7 +113,7 @@ const wishCount = (member) => (Array.isArray(member.wishes) ? member.wishes.leng
 const isReady = (member, k) => wishCount(member) >= k;
 const isSurprise = (wish) => wish?.surprise === true;
 
-/** Pamięć lokalna (losowania utworzone na tym urządzeniu, odkryte karty). */
+/** Local storage (draws created on this device, revealed cards). */
 const store = {
   get(key, fallback) {
     try {
@@ -127,7 +127,7 @@ const store = {
     try {
       localStorage.setItem(key, JSON.stringify(value));
     } catch {
-      /* tryb prywatny – trudno */
+      /* private mode – nothing we can do */
     }
   },
 };
@@ -154,7 +154,7 @@ function budgetPill(budget) {
     <span data-budget-value>${esc(budget)}</span></div>`;
 }
 
-/** Odświeża budżet w nagłówku bez przerysowywania strony (organizator może go zmienić w każdej chwili). */
+/** Updates the budget in the header without re-rendering the page (the organiser can change it at any time). */
 function updateBudget(budget) {
   document.querySelectorAll("[data-budget]").forEach((el) => {
     el.hidden = !budget;
@@ -180,7 +180,7 @@ function renderLoading() {
   $app.innerHTML = `<div class="loading"><div class="loading-icon">❄️</div><p>${esc(t("loading"))}</p></div>`;
 }
 
-/** Zapisuje dużo operacji w małych paczkach (limity reguł bezpieczeństwa Firestore). */
+/** Commits many operations in small batches (Firestore security rules have per-request limits). */
 async function commitChunked(operations, chunkSize = 8) {
   for (let i = 0; i < operations.length; i += chunkSize) {
     const batch = writeBatch(db);
@@ -190,7 +190,7 @@ async function commitChunked(operations, chunkSize = 8) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Język                                                              */
+/* Language                                                           */
 /* ------------------------------------------------------------------ */
 
 function applyLanguage() {
@@ -225,7 +225,7 @@ function route({ keepScroll = false } = {}) {
   cleanups = [];
   const seq = ++routeSeq;
   const ctx = {
-    /** false, gdy użytkownik przeszedł już do innego widoku */
+    /** false once the user has moved on to another view */
     alive: () => seq === routeSeq,
     onCleanup: (fn) => cleanups.push(fn),
   };
@@ -257,7 +257,7 @@ function route({ keepScroll = false } = {}) {
 window.addEventListener("hashchange", () => route());
 
 /* ------------------------------------------------------------------ */
-/* Strona główna – tworzenie losowania                                */
+/* Home page – creating a draw                                        */
 /* ------------------------------------------------------------------ */
 
 function giftCountOptions(selected) {
@@ -350,7 +350,7 @@ function homeView() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Panel organizatora                                                 */
+/* Organiser panel                                                    */
 /* ------------------------------------------------------------------ */
 
 async function adminView(ctx, eventId, adminToken) {
@@ -366,7 +366,7 @@ async function adminView(ctx, eventId, adminToken) {
     return;
   }
 
-  // Okazujemy token organizatora – reguły porównują jego skrót z zapisanym w wydarzeniu.
+  // Present the organiser token – the rules compare its hash with the one stored in the event.
   try {
     await setDoc(doc(eventRef, "admins", uid), { token: adminToken });
   } catch (err) {
@@ -450,7 +450,7 @@ async function adminView(ctx, eventId, adminToken) {
     const min = minMembers(k);
     const collecting = event.status === "collecting";
 
-    // ustawienia: nagłówek zawsze aktualny, pola formularza tylko gdy organizator ich właśnie nie edytuje
+    // settings: the header is always current; form fields only update while the organiser isn't editing them
     updateBudget(event.budget);
     const budget = event.budget || "";
     if (budget !== syncedBudget) {
@@ -470,7 +470,7 @@ async function adminView(ctx, eventId, adminToken) {
     $addForm.hidden = !collecting;
     $danger.hidden = event.status !== "drawn" || busy;
 
-    // --- karta statusu ---
+    // --- status card ---
     if (busy || event.status === "drawing") {
       $status.innerHTML = busy
         ? `<h2>${esc(t("shufflingTitle"))}</h2><p class="center" style="font-size:40px">🦌🎲</p>
@@ -506,7 +506,7 @@ async function adminView(ctx, eventId, adminToken) {
         <p class="muted center" style="margin-top:10px" id="draw-hint">${esc(hint)}</p>`;
     }
 
-    // --- lista uczestników ---
+    // --- participant list ---
     if (!state.membersLoaded) {
       $members.innerHTML = `<li class="empty">${esc(t("loading"))}</li>`;
     } else if (!total) {
@@ -563,7 +563,7 @@ async function adminView(ctx, eventId, adminToken) {
   }
 
   async function runDraw() {
-    await updateDoc(eventRef, { status: "drawing" }); // blokuje edycję życzeń i liczby prezentów
+    await updateDoc(eventRef, { status: "drawing" }); // locks wishes and the gift count
     const [eventNow, snap] = await Promise.all([getDocFromServer(eventRef), getDocsFromServer(membersRef)]);
     const k = giftCountOf(eventNow.data());
     const members = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -573,7 +573,7 @@ async function adminView(ctx, eventId, adminToken) {
       return;
     }
 
-    // Sprzątamy ewentualne pozostałości po przerwanym losowaniu.
+    // Clean up anything left over from an interrupted draw.
     const leftovers = await getDocsFromServer(collection(eventRef, "giftlists"));
     await commitChunked(leftovers.docs.map((d) => (batch) => batch.delete(d.ref)));
 
@@ -599,7 +599,7 @@ async function adminView(ctx, eventId, adminToken) {
     );
     await commitChunked(operations);
 
-    // Dopiero ta zmiana "publikuje" wyniki uczestnikom.
+    // Only this change "publishes" the results to participants.
     await updateDoc(eventRef, { status: "drawn", drawnAt: serverTimestamp() });
     toast(t("drawDone"));
   }
@@ -754,12 +754,12 @@ async function adminView(ctx, eventId, adminToken) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Widok uczestnika                                                   */
+/* Participant view                                                   */
 /* ------------------------------------------------------------------ */
 
 /**
- * Niezapisane zmiany w liście do Mikołaja (memberToken → [{kind, title, note}]).
- * Dzięki temu wpisany tekst przetrwa zmianę języka albo liczby prezentów.
+ * Unsaved edits to the letter to Santa (memberToken → [{kind, title, note}]),
+ * so typed text survives a language switch or a change in the number of gifts.
  */
 const wishDrafts = new Map();
 
@@ -772,16 +772,16 @@ async function memberView(ctx, eventId, memberToken) {
   const state = {
     event: null,
     member: null,
-    lists: {}, // listId -> dane listy życzeń wylosowanej osoby
-    phase: null, // co jest aktualnie narysowane
-    formSize: 0, // ile pól życzeń ma narysowany formularz
+    lists: {}, // listId -> wish list of a drawn person
+    phase: null, // what is currently rendered
+    formSize: 0, // number of wish fields in the rendered form
   };
   let listUnsubs = [];
   let subscribedLists = "";
   ctx.onCleanup(() => listUnsubs.forEach((fn) => fn()));
 
   const listRef = (listId) => doc(eventRef, "giftlists", listId);
-  // per uczestnik: na wspólnym telefonie każdy "rozpakowuje" swoje karty osobno
+  // per participant: on a shared phone everyone "unwraps" their own cards separately
   const revealedKey = (listId) => `swieta:revealed:${memberToken}:${listId}`;
 
   function subscribeLists() {
@@ -821,9 +821,9 @@ async function memberView(ctx, eventId, memberToken) {
     updateBudget(state.event.budget);
   }
 
-  /* --- etap 1: list do Mikołaja --- */
+  /* --- stage 1: letter to Santa --- */
 
-  /** Wartości pól: niezapisany szkic, a gdy go nie ma – zapisane życzenie. */
+  /** Field values: the unsaved draft, or the saved wish if there is no draft. */
   function formValues(k) {
     const draft = wishDrafts.get(memberToken) || [];
     const saved = state.member.wishes || [];
@@ -880,7 +880,7 @@ async function memberView(ctx, eventId, memberToken) {
     const count = wishCount(member);
 
     if (state.phase !== "collecting" || state.formSize !== k) {
-      // liczba prezentów się zmieniła w trakcie pisania → zachowujemy to, co już wpisane
+      // the number of gifts changed while typing → keep what has been typed so far
       if (state.phase === "collecting") wishDrafts.set(memberToken, readForm());
       state.phase = "collecting";
       state.formSize = k;
@@ -942,7 +942,7 @@ async function memberView(ctx, eventId, memberToken) {
       });
     }
 
-    // Te fragmenty odświeżamy bez przerysowywania formularza (żeby nie zgubić wpisywanego tekstu).
+    // These parts are updated without re-rendering the form (so typed text isn't lost).
     let banner = "";
     if (isReady(member, k)) {
       banner = `<div class="banner"><span class="banner-icon">✅</span><span>${esc(t("savedBanner"))}</span></div>`;
@@ -953,7 +953,7 @@ async function memberView(ctx, eventId, memberToken) {
     document.getElementById("wish-submit").textContent = count > 0 ? t("saveChanges") : t("sendLetter");
   }
 
-  /* --- etap 2: trwa losowanie --- */
+  /* --- stage 2: draw in progress --- */
 
   function renderDrawing() {
     if (state.phase === "drawing") return;
@@ -965,7 +965,7 @@ async function memberView(ctx, eventId, memberToken) {
       </section>`;
   }
 
-  /* --- etap 3: wyniki --- */
+  /* --- stage 3: results --- */
 
   function ownWishesCard() {
     const wishes = (state.member.wishes || []).slice(0, giftCountOf(state.event));
@@ -1106,7 +1106,7 @@ async function memberView(ctx, eventId, memberToken) {
     document.getElementById("m-own").innerHTML = ownWishesCard();
   }
 
-  /** Rezerwuje prezent (albo zwalnia własną rezerwację). Jedna rezerwacja na Mikołaja na osobę. */
+  /** Reserves a gift (or releases your own reservation). One reservation per Santa per person. */
   function toggleClaim(listId, index) {
     const myPid = state.member.pid;
     return runTransaction(db, async (tx) => {
@@ -1158,7 +1158,7 @@ async function memberView(ctx, eventId, memberToken) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Śnieg i start                                                      */
+/* Snow and start-up                                                  */
 /* ------------------------------------------------------------------ */
 
 function letItSnow() {

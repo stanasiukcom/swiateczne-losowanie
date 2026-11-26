@@ -9,7 +9,7 @@ import {
   MAX_GIFTS,
 } from "../public/draw.js";
 
-test("losowanie jest poprawne dla każdej liczby prezentów i wielkości rodziny", () => {
+test("the draw is valid for every gift count and family size", () => {
   for (let k = 1; k <= MAX_GIFTS; k++) {
     for (let n = minMembers(k); n <= 30; n++) {
       for (let round = 0; round < 60; round++) {
@@ -21,15 +21,15 @@ test("losowanie jest poprawne dla każdej liczby prezentów i wielkości rodziny
   }
 });
 
-test("za mało osób albo zła liczba prezentów – błąd", () => {
+test("too few people or an invalid gift count throws", () => {
   assert.throws(() => drawAssignments(2, 1));
-  assert.throws(() => drawAssignments(3, 3)); // przy 3 prezentach potrzeba 4 osób
+  assert.throws(() => drawAssignments(3, 3)); // 3 gifts need 4 people
   assert.throws(() => drawAssignments(10, 0));
   assert.throws(() => drawAssignments(10, 6));
   assert.throws(() => drawAssignments(10, 1.5));
 });
 
-test("wariant awaryjny (okrąg) zawsze daje poprawny wynik", () => {
+test("the fallback (circle) is always valid", () => {
   for (let k = 1; k <= MAX_GIFTS; k++) {
     for (let n = minMembers(k); n <= 15; n++) {
       assert.ok(isValidAssignment(circleAssignments(n, k), k), `n=${n}, k=${k}`);
@@ -37,7 +37,7 @@ test("wariant awaryjny (okrąg) zawsze daje poprawny wynik", () => {
   }
 });
 
-test("nawet zepsuty generator losowy daje poprawny wynik", () => {
+test("even a broken random generator gives a valid result", () => {
   for (let k = 1; k <= MAX_GIFTS; k++) {
     for (let n = minMembers(k); n <= 12; n++) {
       assert.ok(isValidAssignment(drawAssignments(n, k, () => 0.999), k), `n=${n}, k=${k}`);
@@ -51,7 +51,7 @@ for (const [n, k] of [
   [6, 3],
   [4, 1],
 ]) {
-  test(`losowanie nie faworyzuje żadnej pary (n=${n}, k=${k})`, () => {
+  test(`the draw doesn't favour any pair (n=${n}, k=${k})`, () => {
     const rounds = 20000;
     const counts = Array.from({ length: n }, () => new Array(n).fill(0));
     for (let r = 0; r < rounds; r++) {
@@ -67,16 +67,16 @@ for (const [n, k] of [
   });
 }
 
-test("isValidAssignment odrzuca błędne wyniki", () => {
+test("isValidAssignment rejects invalid results", () => {
   assert.equal(isValidAssignment([[1, 2], [0, 2], [0, 1]]), true);
-  assert.equal(isValidAssignment([[0, 2], [0, 2], [0, 1]]), false); // sam siebie
-  assert.equal(isValidAssignment([[1, 1], [0, 2], [0, 1]]), false); // dwa razy ta sama osoba
-  assert.equal(isValidAssignment([[1, 2], [2, 3], [3, 0], [1, 2]]), false); // nierówny podział
+  assert.equal(isValidAssignment([[0, 2], [0, 2], [0, 1]]), false); // gives to themselves
+  assert.equal(isValidAssignment([[1, 1], [0, 2], [0, 1]]), false); // same person twice
+  assert.equal(isValidAssignment([[1, 2], [2, 3], [3, 0], [1, 2]]), false); // uneven split
   assert.equal(isValidAssignment([[1], [2], [0]], 1), true);
-  assert.equal(isValidAssignment([[1], [2], [0]], 2), false); // zła liczba prezentów
+  assert.equal(isValidAssignment([[1], [2], [0]], 2), false); // wrong gift count
 });
 
-test("randomId: długość, alfabet, unikalność", () => {
+test("randomId: length, alphabet, uniqueness", () => {
   const ids = new Set();
   for (let i = 0; i < 2000; i++) {
     const id = randomId(16);

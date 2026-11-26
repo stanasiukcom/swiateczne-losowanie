@@ -1,22 +1,22 @@
-// Czysta logika losowania – bez Firebase, żeby dało się ją testować w Node.
+// Pure draw logic – no Firebase, so it can be tested in Node.
 
 export const MIN_GIFTS = 1;
 export const MAX_GIFTS = 5;
 export const DEFAULT_GIFTS = 2;
 
-/** Najmniejsza liczba uczestników przy k prezentach na osobę (każdy daje k różnym osobom, nie sobie). */
+/** Minimum participants for k gifts per person (everyone gives to k different people, never themselves). */
 export const minMembers = (k) => Math.max(3, k + 1);
 
-/** Losowa liczba z [0, 1) z kryptograficznego generatora. */
+/** A random number in [0, 1) from the cryptographic generator. */
 export function cryptoRandom() {
   const buf = new Uint32Array(1);
   crypto.getRandomValues(buf);
   return buf[0] / 0x100000000;
 }
 
-const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"; // bez 0/O, 1/l/I
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"; // no 0/O, 1/l/I
 
-/** Losowy token do linków i identyfikatorów dokumentów. */
+/** A random token for links and document IDs. */
 export function randomId(length = 20) {
   let out = "";
   const limit = 256 - (256 % ALPHABET.length);
@@ -40,9 +40,9 @@ function shuffled(n, rng) {
 }
 
 /**
- * Jedna "warstwa" losowania: każdy dostaje jedną nową osobę do obdarowania, każdy jest
- * obdarowany dokładnie raz, nikt nie losuje siebie ani osoby wylosowanej we wcześniejszej warstwie.
- * Losowa kolejność + losowy wybór spośród dozwolonych; przy ślepym zaułku – ponowna próba.
+ * One "layer" of the draw: everyone gets one new person to give to, everyone receives exactly
+ * once, and nobody draws themselves or someone they already drew in an earlier layer.
+ * Random order + a random pick among the allowed people; on a dead end, try again.
  */
 function drawLayer(n, taken, rng) {
   for (let tries = 0; tries < 50; tries++) {
@@ -64,7 +64,7 @@ function drawLayer(n, taken, rng) {
   return null;
 }
 
-/** Wariant zawsze poprawny: losowy okrąg, każdy daje osobom stojącym o losowe, stałe odstępy dalej. */
+/** Always-valid fallback: a random circle where everyone gives to the people a fixed set of random steps ahead. */
 export function circleAssignments(n, k, rng = cryptoRandom) {
   const order = shuffled(n, rng);
   const offsets = shuffled(n - 1, rng)
@@ -78,18 +78,18 @@ export function circleAssignments(n, k, rng = cryptoRandom) {
 }
 
 /**
- * Losuje dla n osób po k różnych osób do obdarowania.
- * Gwarancje: nikt nie losuje siebie, nikt nie losuje tej samej osoby dwa razy,
- * każdy jest obdarowywany dokładnie przez k różnych osób.
+ * Draws k different people to give to for each of n people.
+ * Guarantees: nobody draws themselves, nobody draws the same person twice,
+ * and everyone receives gifts from exactly k different people.
  *
- * @returns {number[][]} result[i] – indeksy osób, którym i robi prezent (k elementów)
+ * @returns {number[][]} result[i] – indices of the people that i gives to (k entries)
  */
 export function drawAssignments(n, k = DEFAULT_GIFTS, rng = cryptoRandom) {
   if (!Number.isInteger(k) || k < MIN_GIFTS || k > MAX_GIFTS) {
-    throw new Error(`Liczba prezentów musi być od ${MIN_GIFTS} do ${MAX_GIFTS}`);
+    throw new Error(`Gifts per person must be between ${MIN_GIFTS} and ${MAX_GIFTS}`);
   }
   if (!Number.isInteger(n) || n < minMembers(k)) {
-    throw new Error(`Do losowania potrzeba co najmniej ${minMembers(k)} osób`);
+    throw new Error(`The draw needs at least ${minMembers(k)} people`);
   }
   for (let attempt = 0; attempt < 200; attempt++) {
     const result = Array.from({ length: n }, () => []);
@@ -104,7 +104,7 @@ export function drawAssignments(n, k = DEFAULT_GIFTS, rng = cryptoRandom) {
   return circleAssignments(n, k, rng);
 }
 
-/** Sprawdza poprawność wyniku losowania (używane w testach i przed zapisem). */
+/** Checks that a draw result is valid (used in tests and before saving). */
 export function isValidAssignment(result, k = DEFAULT_GIFTS) {
   const n = result.length;
   const received = new Array(n).fill(0);

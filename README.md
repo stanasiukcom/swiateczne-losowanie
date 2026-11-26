@@ -1,5 +1,8 @@
 # Christmas Gift Draw · Świąteczne Losowanie 🎄
 
+[![Test and deploy](https://github.com/stanasiukcom/swiateczne-losowanie/actions/workflows/deploy.yml/badge.svg)](https://github.com/stanasiukcom/swiateczne-losowanie/actions/workflows/deploy.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 A small, free and open-source family Secret Santa web app. Everyone writes down their gift wishes
 (or asks for a surprise), draws the family members they'll buy for, and **reserves** the gift they
 are going to buy so that nobody else buys the same thing.
@@ -8,6 +11,8 @@ are going to buy so that nobody else buys the same thing.
 - No sign-ups: everyone gets a private link
 - No build step: plain HTML, CSS and JavaScript modules
 - Runs entirely on the Firebase free **Spark** plan: Hosting, Firestore and Anonymous Auth. No Cloud Functions.
+
+**Try it:** <https://swiateczne-losowanie-app.web.app>
 
 ![Christmas Gift Draw](docs/images/promo-en.png)
 
@@ -95,14 +100,15 @@ npm test
 ```
 
 This runs the unit tests (draw algorithm, translations) and the Firestore security-rules tests on
-the emulator.
+the emulator. CI runs the same command on every push and pull request.
 
 ```bash
 npm run test:e2e
 ```
 
-This drives the whole flow in a real browser at phone size, in both languages. It needs Playwright:
-`npm i -D playwright` and `npx playwright install chromium`.
+This drives the whole flow in a real browser at phone size, in both languages: creating an event,
+writing wishes and surprises, changing the budget and gift count, the draw, reservations and undoing
+the draw. It needs Playwright: `npm i -D playwright` and `npx playwright install chromium`.
 
 ```bash
 npm run images
@@ -124,8 +130,6 @@ from fresh end-to-end screenshots.
 | `firestore.rules` | Security rules |
 | `tests/` | Unit, translation, rules and end-to-end tests |
 | `scripts/make-images.mjs` | Builds the promo image from screenshots |
-
-Code comments are in Polish, since the app started as a Polish family project.
 
 ### Adding a language
 
@@ -164,7 +168,8 @@ Things to be aware of:
 ## Contributing
 
 Issues and pull requests are welcome. Please run `npm test` (and `npm run test:e2e` for UI changes)
-before opening a pull request. To report a security problem, see [SECURITY.md](SECURITY.md).
+before opening a pull request. All UI text lives in [`public/i18n.js`](public/i18n.js); add new strings
+in both languages. To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 

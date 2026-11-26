@@ -1,5 +1,5 @@
-// Cienka warstwa nad Firebase SDK (ładowanym z oficjalnego CDN, bez bundlera).
-// Wersję SDK zmienia się tylko w tym pliku.
+// A thin layer over the Firebase SDK (loaded from the official CDN, no bundler).
+// The SDK version is set in this file only.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js";
 import {
   getAuth,
@@ -30,7 +30,7 @@ export {
 
 const isLocalHost = ["localhost", "127.0.0.1"].includes(location.hostname);
 
-// Na localhost zawsze pracujemy na emulatorach i projekcie "demo-" – nigdy na produkcji.
+// On localhost we always use the emulators and a "demo-" project – never production.
 const EMULATOR_CONFIG = {
   apiKey: "demo-api-key",
   authDomain: "demo-swieta.firebaseapp.com",
@@ -39,7 +39,7 @@ const EMULATOR_CONFIG = {
 };
 
 const realProjectId = String(firebaseConfig.projectId || "");
-/** false, gdy stronę wdrożono bez uzupełnienia firebase-config.js */
+/** false when the site was deployed without filling in firebase-config.js */
 export const isConfigured = isLocalHost || (realProjectId !== "" && !realProjectId.startsWith("demo-"));
 
 const app = initializeApp(isLocalHost ? EMULATOR_CONFIG : firebaseConfig);
@@ -53,7 +53,7 @@ if (isLocalHost) {
 
 let authPromise = null;
 
-/** Loguje anonimowo (raz) i zwraca uid. */
+/** Signs in anonymously (once) and returns the uid. */
 export function ensureAuth() {
   if (!authPromise) {
     authPromise = auth
